@@ -184,14 +184,34 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="组件" width="105">
+        <el-table-column label="组件" width="150">
           <template #default="{ row }">
-            <el-select v-model="row.widget" size="small">
-              <el-option label="指标卡" value="card" />
-              <el-option label="趋势图" value="trend" />
-              <el-option label="饼图" value="pie" />
-              <el-option label="表格" value="table" />
-            </el-select>
+            <el-popover placement="bottom-start" trigger="click" :width="340" :persistent="false" popper-class="widget-picker-popper">
+              <template #reference>
+                <div class="widget-tile" role="button" tabindex="0" :title="`当前组件：${widgetName(row.widget)}，点击更换`">
+                  <WidgetThumb :type="row.widget ?? 'card'" />
+                  <span class="widget-tile-name">{{ widgetName(row.widget) }}</span>
+                </div>
+              </template>
+              <div class="widget-picker">
+                <div
+                  v-for="m in WIDGET_META"
+                  :key="m.value"
+                  class="wp-item"
+                  :class="{ 'is-active': (row.widget ?? 'card') === m.value }"
+                  role="button"
+                  tabindex="0"
+                  @click="pickWidget(row, m.value)"
+                  @keydown.enter.prevent="pickWidget(row, m.value)"
+                >
+                  <WidgetThumb :type="m.value" />
+                  <div class="wp-text">
+                    <div class="wp-name">{{ m.name }}</div>
+                    <div class="wp-desc">{{ m.desc }}</div>
+                  </div>
+                </div>
+              </div>
+            </el-popover>
           </template>
         </el-table-column>
         <el-table-column label="显示名" min-width="130">
@@ -361,6 +381,8 @@ import { useMetricRegistryStore } from '@/metrics-platform/registry'
 import { useMetricTemplateStore } from '@/metrics-platform/metric-templates'
 import { ORG_LIST, REGION_LIST, matchDimension } from '@/metrics-platform/dimensions'
 import type { MainCategory, SubCategory, ValueType, TrendType, WidgetType } from '@/metrics-platform/types'
+import { WIDGET_META, widgetName } from './widget-meta'
+import WidgetThumb from './WidgetThumb.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -504,6 +526,11 @@ const sortedDraftItems = computed(() => [...draft.items].sort((a, b) => a.sortOr
 const removeItem = (metricKey: string) => {
   draft.items = draft.items.filter(i => i.metricKey !== metricKey)
   nextTick(syncTableSelection)
+}
+
+// 组件面板：点选即切换（数据模型不变，仅展示形态）
+const pickWidget = (row: DraftItem, value: WidgetType) => {
+  row.widget = value
 }
 
 const initItemsDrag = () => {
@@ -928,6 +955,31 @@ const handleSaveAndEnable = () => {
       font-size: 12px;
     }
 
+    // 可视化组件磁贴（点击弹出面板切换）
+    .widget-tile {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: all 0.2s;
+
+      &:hover {
+        border-color: #0e8f8f;
+        background: #f0fdfa;
+      }
+
+      .widget-tile-name {
+        font-size: 12px;
+        font-weight: 600;
+        color: #334155;
+        white-space: nowrap;
+      }
+    }
+
     .color-pair {
       display: inline-flex;
       gap: 4px;
@@ -965,6 +1017,51 @@ const handleSaveAndEnable = () => {
       .spacer {
         flex: 1;
       }
+    }
+  }
+}
+</style>
+
+<style lang="scss">
+/* 组件选择面板（teleport 至 body，经 popper-class 限定作用域） */
+.widget-picker-popper {
+  .widget-picker {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .wp-item {
+    border: 1.5px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+
+    &:hover {
+      border-color: #0e8f8f;
+      background: #f0fdfa;
+    }
+
+    &.is-active {
+      border-color: #00bebe;
+      background: #e6fffb;
+      box-shadow: 0 0 0 1px #00bebe inset;
+    }
+
+    .wp-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e293b;
+    }
+
+    .wp-desc {
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 15px;
     }
   }
 }
