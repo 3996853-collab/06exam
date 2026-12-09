@@ -234,6 +234,18 @@ export const constantRoutes = [
         name: 'ControlTowerBoardEditor',
         component: () => import('@/views/control-tower/board-editor.vue'),
         meta: { title: '看板编辑器', icon: 'Setting', hidden: true }
+      },
+      {
+        path: 'strategy',
+        name: 'ControlTowerStrategyList',
+        component: () => import('@/views/control-tower/strategy-list.vue'),
+        meta: { title: '策略监控', icon: 'Odometer' }
+      },
+      {
+        path: 'strategy/:id',
+        name: 'ControlTowerStrategyEditor',
+        component: () => import('@/views/control-tower/strategy-editor.vue'),
+        meta: { title: '策略编辑器', icon: 'Setting', hidden: true }
       }
     ]
   },

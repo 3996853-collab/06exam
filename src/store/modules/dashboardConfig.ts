@@ -38,6 +38,8 @@ export interface DashboardItem {
   unachievedColor?: string
   dodRiseColor?: string
   dodFallColor?: string
+  /** 策略层开关：auto=应用已启用策略（默认），off=本条目不参与策略着色 */
+  policyMode?: 'auto' | 'off'
 }
 
 /** 看板：维度范围 × 指标集合（纯数据，零代码出看板） */
@@ -53,6 +55,8 @@ export interface DashboardConfig {
   sortOrder: number
   /** 三组均为空 = 不限（命中全部机构） */
   dimensionScope: DimensionScope
+  /** 策略层总开关：auto=应用策略（默认），off=本看板不应用策略 */
+  policyMode?: 'auto' | 'off'
   items: DashboardItem[]
   createdAt: string
   updatedAt: string
@@ -71,6 +75,8 @@ export interface RenderItem {
   unachievedColor?: string
   dodRiseColor?: string
   dodFallColor?: string
+  /** 策略层开关（已解析：条目 > 看板 > auto） */
+  policyMode: 'auto' | 'off'
   trendType: TrendType
   category: MainCategory
   subCategory: SubCategory
@@ -379,6 +385,7 @@ export const useDashboardStore = defineStore('dashboardConfig', () => {
           unachievedColor: item.unachievedColor ?? legacy?.unachievedColor,
           dodRiseColor: item.dodRiseColor ?? legacy?.dodRiseColor,
           dodFallColor: item.dodFallColor ?? legacy?.dodFallColor,
+          policyMode: item.policyMode ?? board.policyMode ?? 'auto',
           trendType: def?.trendType ?? 'positive',
           category: def?.category ?? 'business',
           subCategory: def?.subCategory ?? 'operation_volume',

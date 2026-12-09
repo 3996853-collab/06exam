@@ -80,7 +80,7 @@
           </div>
 
           <div class="val-main-box">
-            <span class="main-val">{{ formatValueByType(center.value, metricItem) }}</span>
+            <span class="main-val" :style="valStyle(center)" :title="hitTitle(center)">{{ formatValueByType(center.value, metricItem) }}</span>
           </div>
 
           <div class="rate-badge" :class="center.dod > 0 ? 'is-rise' : center.dod < 0 ? 'is-fall' : 'is-flat'">
@@ -108,6 +108,9 @@ import { CanvasRenderer } from 'echarts/renderers'
 import { useMetricConfigStore } from '@/store/modules/metricConfig'
 import { useMetricRegistryStore } from '@/metrics-platform/registry'
 import { useMetricQueryStore } from '@/metrics-platform/query-service'
+import { usePolicyStore } from '@/policy-engine/store'
+import { LEVEL_META, type PolicyHit } from '@/policy-engine/types'
+import type { MetricQueryResult } from '@/metrics-platform/types'
 
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
@@ -116,6 +119,7 @@ const router = useRouter()
 const metricStore = useMetricConfigStore()
 const registryStore = useMetricRegistryStore()
 const queryStore = useMetricQueryStore()
+const policyStore = usePolicyStore()
 
 // 从路由参数获取指标键 (移动看板点击数值跳入: /metric-breakdown?metric=xxx)
 const metricKey = computed(() => String(route.query.metric || ''))
@@ -167,6 +171,41 @@ const loadAll = async () => {
 }
 
 watch(metricKey, loadAll, { immediate: true })
+
+// ---------- 策略层：中心行命中（合成最小查询结果，趋势类口径不参与） ----------
+const hitMap = computed<Record<string, PolicyHit | null>>(() => {
+  const map: Record<string, PolicyHit | null> = {}
+  const key = metricKey.value
+  if (!key) return map
+  for (const c of centers.value) {
+    const result: MetricQueryResult = {
+      metricKey: key,
+      orgId: c.orgId,
+      date: selectedDate.value,
+      value: c.value,
+      targetValue: c.targetValue,
+      dod: c.dod,
+      wow: null,
+      trendSeries: []
+    }
+    map[c.orgId] = policyStore.hitsFor(key, c.orgId, result)[0] ?? null
+  }
+  return map
+})
+
+const hitOf = (center: { orgId: string }): PolicyHit | null => hitMap.value[center.orgId] ?? null
+
+const valStyle = (center: { orgId: string }) => {
+  const hit = hitOf(center)
+  return hit?.color ? { color: hit.color } : {}
+}
+
+const hitTitle = (center: { orgId: string }): string => {
+  const hit = hitOf(center)
+  if (!hit) return ''
+  const label = hit.label || LEVEL_META[hit.level].label
+  return `触发策略：${hit.policySetName}（${hit.ruleName}）· ${label}`
+}
 
 const dodCls = computed(() =>
   summaryDod.value >= 0 ? 'text-rise' : 'text-fall'

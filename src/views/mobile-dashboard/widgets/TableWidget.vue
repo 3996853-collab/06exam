@@ -6,7 +6,7 @@
           <th>机构</th>
           <th class="num">完成值</th>
           <th class="num">环比</th>
-          <th class="num">达标</th>
+          <th class="num">状态</th>
         </tr>
       </thead>
       <tbody>
@@ -21,8 +21,8 @@
             {{ formatValue(Math.abs(row.dod ?? 0)) }}
           </td>
           <td class="num">
-            <span class="achieve-tag" :class="row.isAchieved ? 'is-ok' : 'is-bad'">
-              {{ row.targetValue != null ? (row.isAchieved ? '达标' : '未达') : '-' }}
+            <span class="achieve-tag" :style="statusStyle(row)" :class="statusClass(row)">
+              {{ statusText(row) }}
             </span>
           </td>
         </tr>
@@ -37,11 +37,53 @@
  */
 import { computed } from 'vue'
 import type { RenderItem } from '@/store/modules/dashboardConfig'
-import type { BreakdownRow } from '@/metrics-platform/types'
+import type { BreakdownRow, MetricQueryResult } from '@/metrics-platform/types'
+import { usePolicyStore } from '@/policy-engine/store'
+import { LEVEL_META, type PolicyHit } from '@/policy-engine/types'
 
 const props = defineProps<{ item: RenderItem; rows: BreakdownRow[] }>()
 
+const policyStore = usePolicyStore()
+
 const sortedRows = computed(() => [...props.rows].sort((a, b) => b.value - a.value))
+
+/**
+ * 行级策略判定：breakdown 行只带 value/target/dod，构造最小查询结果即可；
+ * 依赖趋势序列的口径（连续未达标、偏离7日均值）在表格行上不参与判定（无序列）。
+ */
+const hitForRow = (row: BreakdownRow): PolicyHit | null => {
+  if (props.item.policyMode === 'off') return null
+  const result: MetricQueryResult = {
+    metricKey: props.item.metricKey,
+    orgId: row.orgId,
+    date: '',
+    value: row.value,
+    targetValue: row.targetValue,
+    dod: row.dod,
+    wow: null,
+    trendSeries: []
+  }
+  return policyStore.hitsFor(props.item.metricKey, row.orgId, result)[0] ?? null
+}
+
+const statusText = (row: BreakdownRow): string => {
+  const hit = hitForRow(row)
+  if (hit) return hit.label || LEVEL_META[hit.level].label
+  return row.targetValue != null ? (row.isAchieved ? '达标' : '未达') : '-'
+}
+
+const statusStyle = (row: BreakdownRow) => {
+  const hit = hitForRow(row)
+  if (!hit) return {}
+  const color = hit.color || LEVEL_META[hit.level].color
+  return { color, backgroundColor: `${color}14` }
+}
+
+const statusClass = (row: BreakdownRow) => {
+  if (hitForRow(row)) return ''
+  if (row.targetValue == null) return ''
+  return row.isAchieved ? 'is-ok' : 'is-bad'
+}
 
 const formatValue = (val: number) => {
   const v = Number(val)

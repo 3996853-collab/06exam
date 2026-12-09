@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.5（迭代增补：指标注册模板——内置 6 类口径模板 + 自定义模板持久化，见第十一节） |
+| 文档版本 | v1.6（迭代增补：策略层——指标监控策略，详见独立文档 [2026-12-09-strategy-layer-design.md](./2026-12-09-strategy-layer-design.md)） |
 | 编写日期 | 2026-12-08 |
 | 需求来源 | 用户原话：「规划一个控制塔产品，底层是指标平台，然后是配置层，最顶层是可视化层。配置层支持接入指标平台，然后按维度+指标配置出移动端的可视化看板」；参考文件：钉盘 dashboard-config(4).html，与项目根目录 dashboard-config.html 逐字节一致（MD5 C9347F5D9721BF992F29B6B1B15A8BAA，2,133,602 字节） |
 | 状态 | 方案阶段，未开发 |
@@ -407,6 +407,30 @@ DashboardItem 字段：metricKey（引用注册表）、displayName（可覆盖�
 | 实现 | src/metrics-platform/metric-templates.ts（内置种子 + Pinia store + localStorage 持久化）；board-editor 注册对话框接入 |
 | 验收 | 真机验证：模板下拉 6 内置项、套用「比率类」后表单预填正确（%/百分比/正向/业务-操作质量）、注册成功、存为模板后持久化并出现在下拉自定义分组；测试指标已清理 |
 | 迁移 | 独立版子项目迁配置层时随 metric-templates.ts 一并迁入 |
+
+### 迭代增补 v1.6：注册表批量导入/导出（2026-12-09）
+
+| 项 | 设计 |
+|---|---|
+| 导出 | 编辑器第②步「导出」→ 下载 metric-registry-YYYY-MM-DD.json（全部指标定义，含状态/来源/时间戳） |
+| 导入 | 「导入」选择 JSON → 预检条数 → 冲突模式二选一：「跳过已存在」（cancel）/「覆盖更新」（confirm）/关闭放弃；宽松校验字段归一（非法条目计入跳过明细，不阻塞整批） |
+| 实现 | registry.importDefinitions（normalizeDefinition 校验归一 + ImportSummary 摘要）；board-editor 触发（Download/Upload 按钮 + 隐藏 file input + FileChooser） |
+| 验收 | 真机全过：导出 52 项 JSON；同文件跳过模式 → 新增0/更新0/跳过52（含逐条明细）；覆盖模式 → 更新52；坏 JSON → 「导入失败：JSON 解析错误」toast；注册表数量终态不变 |
+| 迁移 | registry.importDefinitions 随 metrics-platform 模块迁入独立版 |
+
+**环境备注**（本次验证暴露）：本项目 Vite dev watcher 偶发漏侦测 .ts 文件变更 + 长寿命 SPA 会话（hash 路由 goto 不重载文档）叠加，会出现「页面跑旧模块」的假性 bug——排查手段：curl 服务端模块 URL 确认内容、页面 reload 强制刷新。构建产物不受影响。
+
+### 迭代增补 v1.6：策略层（2026-12-09，S1+S2 已实施）
+
+完整方案与实施记录见 [2026-12-09-strategy-layer-design.md](./2026-12-09-strategy-layer-design.md)。与本文的接口约定：
+
+- 位置：指标平台与配置层之间新增策略层，只消费 `MetricQueryResult`，不取数、不改口径（实现：`src/policy-engine/`）。
+- 模型：`PolicySet` = 监控对象（指标 × 机构范围）+ `PolicyRule[]`（口径 value/rate/gap/chgPct/dev7Abs/streakUnmet/isNull 等 + 比较符 + 阈值 + 等级 + 标签）；内置 6 个策略模板一键创建草稿。
+- 输出：等级（critical/danger/warn/watch/good/muted）→ 固定色板 + 文本标签；看板级命中汇总条 +「只看异常」。
+- 优先级：策略命中 > 条目兜底色（原 achievedColor/unachievedColor 语义不变）；同指标多命中取最严重。
+- 开关：`DashboardConfig/Item.policyMode: 'auto' | 'off'`，共享策略按「指标 × 机构范围」自动命中，无命中回退现状（零迁移）。
+- 页面：`/control-tower/strategy` 列表 + 三步编辑器（选对象 → 编规则 → 预览）；看板编辑器第③步加「策略」列；移动端数值色/徽章/预警条、表格与下钻同步。
+
 
 ### 风险与应对
 

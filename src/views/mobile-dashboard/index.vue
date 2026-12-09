@@ -94,6 +94,17 @@
           </el-button>
         </div>
 
+        <!-- 策略预警汇总条：命中预警及以上时提示，可只看异常 -->
+        <div v-if="abnormalCount > 0" class="policy-alert-bar">
+          <div class="pa-left">
+            <span class="pa-dot"></span>
+            <span class="pa-text">{{ abnormalCount }} 项指标触发预警</span>
+          </div>
+          <el-button link size="small" class="pa-action" @click="onlyAbnormal = !onlyAbnormal">
+            {{ onlyAbnormal ? '显示全部' : '只看异常' }}
+          </el-button>
+        </div>
+
         <!-- 4. 顶部 2 栏切换：业务信息 vs 基础信息 -->
         <div class="top-segmented-bar">
           <div
@@ -193,6 +204,14 @@
                 <div class="card-compact-row">
                   <div class="metric-name-group">
                     <span class="metric-name">{{ item.displayName }}</span>
+                    <span
+                      v-if="policyHitOf(item)"
+                      class="policy-badge"
+                      :style="policyBadgeStyle(item)"
+                      :title="policyTooltip(item)"
+                    >
+                      {{ policyLabelOf(item) }}
+                    </span>
                   </div>
 
                   <!-- 主数值：总部点击数值 → 跳转各中心指标列表页；点击卡片其余区域 → 出趋势 -->
@@ -561,6 +580,8 @@ import { useDashboardStore, type RenderItem } from '@/store/modules/dashboardCon
 import { useMetricRegistryStore } from '@/metrics-platform/registry'
 import { useMetricQueryStore } from '@/metrics-platform/query-service'
 import { matchDimension } from '@/metrics-platform/dimensions'
+import { usePolicyStore } from '@/policy-engine/store'
+import { LEVEL_META, type PolicyHit } from '@/policy-engine/types'
 import type { BreakdownRow } from '@/metrics-platform/types'
 import TrendWidget from './widgets/TrendWidget.vue'
 import PieWidget from './widgets/PieWidget.vue'
@@ -572,6 +593,7 @@ const metricStore = useMetricConfigStore()
 const boardStore = useDashboardStore()
 const registryStore = useMetricRegistryStore()
 const queryStore = useMetricQueryStore()
+const policyStore = usePolicyStore()
 
 const viewMode = ref<'mobile' | 'responsive'>('mobile')
 // 需求②: 当日默认展示 T-1 日数据（真实系统时间的昨天）
@@ -651,6 +673,63 @@ const renderItems = computed<RenderItem[]>(() =>
 // 当前看板可见且在线的指标键集合 → 统一取数（机构/日期/键集变化时自动刷新）
 const visibleKeys = computed(() =>
   renderItems.value.filter(i => i.isVisible && i.isOnline).map(i => i.metricKey)
+)
+
+// ---------- 策略层：命中解析（策略色优先于条目兜底色） ----------
+const onlyAbnormal = ref(false)
+
+const policyHitMap = computed<Record<string, PolicyHit[]>>(() => {
+  const map: Record<string, PolicyHit[]> = {}
+  const orgId = metricStore.currentOrgId
+  for (const item of renderItems.value) {
+    if (!item.isVisible || !item.isOnline || item.policyMode === 'off') continue
+    const result = queryStore.getResult(item.metricKey)
+    if (!result) continue
+    const hits = policyStore.hitsFor(item.metricKey, orgId, result)
+    if (hits.length > 0) map[item.metricKey] = hits
+  }
+  return map
+})
+
+const policyHitOf = (item: RenderItem): PolicyHit | null =>
+  policyHitMap.value[item.metricKey]?.[0] ?? null
+
+const policyLabelOf = (item: RenderItem): string => {
+  const hit = policyHitOf(item)
+  if (!hit) return ''
+  return hit.label || LEVEL_META[hit.level].label
+}
+
+const policyBadgeStyle = (item: RenderItem) => {
+  const hit = policyHitOf(item)
+  if (!hit) return {}
+  const color = hit.color || LEVEL_META[hit.level].color
+  return { color, borderColor: color, backgroundColor: `${color}14` }
+}
+
+const policyTooltip = (item: RenderItem): string => {
+  const hits = policyHitMap.value[item.metricKey] ?? []
+  if (hits.length === 0) return ''
+  return hits
+    .map(h => `${h.policySetName}：${h.ruleName}${h.label ? `（${h.label}）` : ''}`)
+    .join('；')
+}
+
+/** 触发预警及以上（danger/critical）且计入汇总的指标 */
+const abnormalHitItems = computed(() =>
+  renderItems.value.filter(item => {
+    if (!item.isVisible || !item.isOnline || item.policyMode === 'off') return false
+    const hit = policyHitMap.value[item.metricKey]?.[0]
+    return !!hit && hit.countInSummary && LEVEL_META[hit.level].severity >= 4
+  })
+)
+const abnormalCount = computed(() => abnormalHitItems.value.length)
+
+watch(
+  [() => metricStore.currentOrgId, () => selectedDate.value, activeBoardId],
+  () => {
+    onlyAbnormal.value = false
+  }
 )
 
 watch(
@@ -786,8 +865,10 @@ const isTargetAchieved = (item: RenderItem) => {
   }
 }
 
-// 获取完成值字体颜色 (根据配置工具④是否达成目标值配置)
+// 获取完成值字体颜色（策略命中优先 > 条目兜底色(是否达成目标) > 默认）
 const getMetricValueColor = (item: RenderItem) => {
+  const hit = policyHitOf(item)
+  if (hit?.color) return hit.color
   if (!getScopedTarget(item)) return '#0f172a'
   const achieved = isTargetAchieved(item)
   // #15803d 对白底 5.02:1，满足 WCAG AA（原 #16a34a 仅 3.30:1）
@@ -816,6 +897,8 @@ const valueTooltip = (item: RenderItem) => {
   if (getScopedValue(item) == null) {
     parts.push('当日暂无数据')
   }
+  const policyText = policyTooltip(item)
+  if (policyText) parts.push(`触发策略：${policyText}`)
   if (isHeadquarter.value) {
     parts.push('点击查看各中心指标明细')
   }
@@ -829,7 +912,12 @@ const getMetricsBySub = (subKey: string) => {
 }
 
 const currentMetricList = computed(() => {
-  return getMetricsBySub(activeSubTab.value)
+  const list = getMetricsBySub(activeSubTab.value)
+  if (!onlyAbnormal.value) return list
+  return list.filter(item => {
+    const hit = policyHitOf(item)
+    return !!hit && LEVEL_META[hit.level].severity >= 3
+  })
 })
 
 // 顶部固定趋势抽屉 (需求③: 点击任意指标卡，趋势图固定在列表顶部出现，无动画；
@@ -1270,6 +1358,40 @@ const pickupOutletList = [
       }
     }
 
+    // 策略预警汇总条
+    .policy-alert-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 14px;
+      background: #fef2f2;
+      border-bottom: 1px solid #fecaca;
+      flex-shrink: 0;
+
+      .pa-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 500;
+        color: #991b1b;
+      }
+
+      .pa-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #dc2626;
+        flex-shrink: 0;
+      }
+
+      .pa-action {
+        font-size: 11px;
+        color: #991b1b;
+      }
+    }
+
     // 4. 顶部 2 栏切换
     .top-segmented-bar {
       display: flex;
@@ -1416,6 +1538,20 @@ const pickupOutletList = [
               font-size: 14px;
               font-weight: 600;
               color: #475569;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+
+            .policy-badge {
+              flex-shrink: 0;
+              max-width: 52%;
+              padding: 0 4px;
+              border: 1px solid currentColor;
+              border-radius: 3px;
+              font-size: 10px;
+              line-height: 16px;
+              font-weight: 500;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;

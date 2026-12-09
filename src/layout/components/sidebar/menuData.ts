@@ -59,6 +59,7 @@ export const fullMenuTree: MenuItem[] = [
     icon: 'Monitor',
     children: [
       { id: 'control-config', name: '看板配置', path: '/control-tower/config', icon: 'SetUp' },
+      { id: 'control-strategy', name: '策略监控', path: '/control-tower/strategy', icon: 'Odometer' },
       { id: 'control-mobile', name: '移动看板', path: '/mobile-dashboard', icon: 'Cellphone' }
     ]
   },
