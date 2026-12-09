@@ -218,6 +218,26 @@ export const constantRoutes = [
     ]
   },
   {
+    path: '/control-tower',
+    component: Layout,
+    redirect: '/control-tower/config',
+    meta: { title: '控制塔', icon: 'Monitor' },
+    children: [
+      {
+        path: 'config',
+        name: 'ControlTowerBoardList',
+        component: () => import('@/views/control-tower/board-list.vue'),
+        meta: { title: '看板配置', icon: 'SetUp' }
+      },
+      {
+        path: 'config/:id',
+        name: 'ControlTowerBoardEditor',
+        component: () => import('@/views/control-tower/board-editor.vue'),
+        meta: { title: '看板编辑器', icon: 'Setting', hidden: true }
+      }
+    ]
+  },
+  {
     path: '/chat',
     component: Layout,
     redirect: '/chat',
@@ -316,6 +336,18 @@ export const constantRoutes = [
         name: 'MobileDashboard',
         component: () => import('@/views/mobile-dashboard/index.vue'),
         meta: { title: '移动看板', icon: 'Cellphone' }
+      }
+    ]
+  },
+  {
+    path: '/metric-breakdown',
+    component: Layout,
+    children: [
+      {
+        path: '',
+        name: 'MetricBreakdown',
+        component: () => import('@/views/mobile-dashboard/MetricBreakdown.vue'),
+        meta: { title: '各中心指标列表', hidden: true }
       }
     ]
   },

@@ -9,6 +9,7 @@
       </div>
       <div class="header-right">
         <el-button @click="handleReset" :icon="Refresh">恢复默认配置</el-button>
+        <el-button :icon="Monitor" @click="goToControlTower">控制塔看板配置</el-button>
         <el-button type="primary" :icon="Cellphone" @click="goToMobileDashboard">查看移动看板</el-button>
       </div>
     </div>
@@ -67,35 +68,21 @@
           </div>
         </div>
 
-        <!-- 数据表格 -->
+        <!-- 数据表格：行支持拖拽排序 -->
         <el-table
+          ref="configTableRef"
           :data="filteredConfigs"
           row-key="id"
           stripe
           style="width: 100%"
           :header-cell-style="{ background: '#fafafa', color: 'rgba(0, 0, 0, 0.85)', fontWeight: '600' }"
         >
-          <!-- 排序 -->
+          <!-- 排序：拖拽行首把手调整顺序 -->
           <el-table-column label="展示顺序" width="90" align="center">
-            <template #default="{ row, $index }">
+            <template #default="{ row }">
               <div class="sort-controls">
-                <el-button
-                  link
-                  size="small"
-                  :disabled="$index === 0"
-                  @click="moveItem($index, -1)"
-                  :icon="Top"
-                  title="上移"
-                />
+                <el-icon class="drag-handle" title="拖拽调整顺序"><Rank /></el-icon>
                 <span class="order-badge">{{ row.sortOrder }}</span>
-                <el-button
-                  link
-                  size="small"
-                  :disabled="$index === filteredConfigs.length - 1"
-                  @click="moveItem($index, 1)"
-                  :icon="Bottom"
-                  title="下移"
-                />
               </div>
             </template>
           </el-table-column>
@@ -142,6 +129,35 @@
                 placeholder="单位"
                 @change="handleFieldChange(row, 'unit')"
               />
+            </template>
+          </el-table-column>
+
+          <!-- 数值展示类型：两级选择（整数/小数/百分比 → 小数位数），移动端按此格式渲染 -->
+          <el-table-column label="数值类型" width="190">
+            <template #default="{ row }">
+              <div class="value-type-cell">
+                <el-select
+                  v-model="row.valueType"
+                  size="small"
+                  placeholder="小数"
+                  @change="handleFieldChange(row, 'valueType')"
+                >
+                  <el-option label="整数" value="int" />
+                  <el-option label="小数" value="decimal" />
+                  <el-option label="百分比" value="percent" />
+                </el-select>
+                <el-select
+                  v-if="row.valueType === 'decimal' || row.valueType === 'percent'"
+                  v-model="row.valueDecimals"
+                  size="small"
+                  class="decimals-select"
+                  placeholder="1位"
+                  @change="handleFieldChange(row, 'valueDecimals')"
+                >
+                  <el-option label="1位" :value="1" />
+                  <el-option label="2位" :value="2" />
+                </el-select>
+              </div>
             </template>
           </el-table-column>
 
@@ -401,14 +417,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import Sortable from 'sortablejs'
 import {
-  Top,
-  Bottom,
+  Rank,
   Refresh,
   Cellphone,
+  Monitor,
   InfoFilled
 } from '@element-plus/icons-vue'
 import {
@@ -487,23 +504,37 @@ const handleFieldChange = (row: MetricConfigItem, field: keyof MetricConfigItem)
   })
 }
 
-const moveItem = (index: number, direction: -1 | 1) => {
-  const currentList = [...filteredConfigs.value]
-  const targetIndex = index + direction
-  if (targetIndex < 0 || targetIndex >= currentList.length) return
+// 展示顺序：表格行拖拽排序（拖住行首把手），拖完按新顺序重排 sortOrder
+const configTableRef = ref<any>(null)
 
-  const temp = currentList[index]
-  currentList[index] = currentList[targetIndex]
-  currentList[targetIndex] = temp
+onMounted(async () => {
+  await nextTick()
+  const tbody = configTableRef.value?.$el?.querySelector('.el-table__body-wrapper tbody')
+  if (!tbody) return
+  Sortable.create(tbody as HTMLElement, {
+    handle: '.drag-handle',
+    animation: 150,
+    onEnd: (evt: any) => {
+      const { oldIndex, newIndex } = evt
+      if (oldIndex == null || newIndex == null || oldIndex === newIndex) return
+      const subsetOld = [...filteredConfigs.value]
+      const subsetNew = [...subsetOld]
+      const moved = subsetNew.splice(oldIndex, 1)[0]
+      if (!moved) return
+      subsetNew.splice(newIndex, 0, moved)
 
-  const newOrder = currentList.map((item, idx) => ({
-    id: item.id,
-    sortOrder: idx + 1
-  }))
-
-  metricStore.updateSortOrder(newOrder)
-  ElMessage.success('展示顺序已更新')
-}
+      // 全局唯一序：子集按新顺序回填到它原来占据的全局位置上，
+      // 其余分类的项保持原位不动，最后全量重编号 1..N，避免过滤视图拖拽污染其他分类的序号
+      const subsetIds = new Set(subsetOld.map(c => c.id))
+      const fullSorted = [...metricStore.configs].sort((a, b) => a.sortOrder - b.sortOrder)
+      let cursor = 0
+      const newFull = fullSorted.map(item => (subsetIds.has(item.id) ? subsetNew[cursor++] : item))
+      const newOrder = newFull.map((item, idx) => ({ id: item.id, sortOrder: idx + 1 }))
+      metricStore.updateSortOrder(newOrder)
+      ElMessage.success('展示顺序已更新')
+    }
+  })
+})
 
 const openEditDialog = (row: MetricConfigItem) => {
   editingRow.value = JSON.parse(JSON.stringify(row))
@@ -536,6 +567,10 @@ const handleReset = () => {
 
 const goToMobileDashboard = () => {
   router.push('/mobile-dashboard')
+}
+
+const goToControlTower = () => {
+  router.push('/control-tower/config')
 }
 </script>
 
@@ -659,7 +694,21 @@ const goToMobileDashboard = () => {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: 4px;
+
+    .drag-handle {
+      font-size: 14px;
+      color: #94a3b8;
+      cursor: grab;
+
+      &:hover {
+        color: #0e8f8f;
+      }
+      &:active {
+        cursor: grabbing;
+        color: #0e8f8f;
+      }
+    }
 
     .order-badge {
       display: inline-block;
@@ -671,6 +720,20 @@ const goToMobileDashboard = () => {
       font-size: 12px;
       font-weight: 600;
       color: #606266;
+    }
+  }
+
+  .value-type-cell {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+
+    .el-select {
+      flex: 1;
+      min-width: 0;
+    }
+    .decimals-select {
+      flex: 0 0 64px;
     }
   }
 

@@ -9,36 +9,16 @@
       </div>
 
       <div class="bar-right">
-        <!-- 部门机构切换 -->
-        <div class="org-selector-group">
-          <span class="lbl">查看机构:</span>
-          <el-select v-model="metricStore.currentOrgId" size="small" class="org-select" @change="onOrgChange">
-            <el-option
-              v-for="org in metricStore.orgList"
-              :key="org.id"
-              :label="org.name"
-              :value="org.id"
-            >
-              <div class="org-option-row">
-                <span>{{ org.name }}</span>
-                <el-tag size="small" :type="org.type === 'headquarter' ? 'danger' : org.type === 'hub' ? 'primary' : 'info'">
-                  {{ org.type === 'headquarter' ? '总部' : org.type === 'hub' ? '分拨' : '集配' }}
-                </el-tag>
-              </div>
-            </el-option>
-          </el-select>
-        </div>
-
-        <!-- 归档日期 (默认T-1) -->
-        <el-date-picker
-          v-model="selectedDate"
-          type="date"
+        <!-- 看板切换器：全部启用看板，范围外加说明；清除回自动匹配 -->
+        <el-select
+          v-model="boardSelectValue"
           size="small"
-          placeholder="数据归档日"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-          class="date-picker"
-        />
+          class="board-select"
+          placeholder="自动匹配看板"
+          clearable
+        >
+          <el-option v-for="b in selectableBoards" :key="b.id" :label="boardOptionLabel(b)" :value="b.id" />
+        </el-select>
 
         <!-- 视图模式切换 -->
         <el-radio-group v-model="viewMode" size="small">
@@ -51,6 +31,12 @@
           总部配置工具
         </el-button>
       </div>
+    </div>
+
+    <!-- 无命中看板时的回退提示（一机构一看板原则的兜底） -->
+    <div v-if="isFallbackBoard" class="fallback-banner">
+      <el-tag size="small" type="info" effect="plain">默认看板</el-tag>
+      <span>当前机构未命中专属看板，已回退渲染「{{ activeBoard.board?.name }}」</span>
     </div>
 
     <!-- Main Container -->
@@ -74,7 +60,20 @@
               <el-icon class="arrow"><ArrowDown /></el-icon>
             </div>
             <span class="nav-subtitle">
-              {{ currentOrg.region }} · 数据归档日: {{ selectedDate }} (T-1)
+              {{ currentOrg.region }} · 归档
+              <span class="phone-date-wrap">
+                <el-date-picker
+                  v-model="selectedDate"
+                  type="date"
+                  size="small"
+                  value-format="YYYY-MM-DD"
+                  :clearable="false"
+                  :disabled-date="disableOutOf31"
+                  class="phone-date-picker"
+                  placeholder="归档日期"
+                />
+              </span>
+              (T-1)
             </span>
           </div>
           <div class="wechat-capsule">
@@ -84,44 +83,8 @@
           </div>
         </div>
 
-        <!-- 3. 总部机构下：顶部可搜索中心，查看对应中心情况 (需求⑤) -->
-        <div v-if="isHeadquarter" class="hq-search-bar">
-          <div class="search-input-wrapper">
-            <el-icon class="search-icon"><Search /></el-icon>
-            <input
-              v-model="centerSearchKeyword"
-              type="text"
-              placeholder="搜索分拨中心 / 集配站 (如: 广州, 京津冀, 成都)..."
-              class="mobile-search-input"
-              @focus="isSearching = true"
-            />
-            <el-icon v-if="centerSearchKeyword" class="clear-icon" @click="centerSearchKeyword = ''">
-              <CircleClose />
-            </el-icon>
-          </div>
-
-          <!-- 搜索联想下拉浮层 -->
-          <div v-if="isSearching && filteredSearchCenters.length > 0" class="search-results-dropdown">
-            <div class="res-tip">匹配到以下分拨与集配机构 (点击直达)：</div>
-            <div
-              v-for="center in filteredSearchCenters"
-              :key="center.id"
-              class="search-res-item"
-              @click="selectSearchedCenter(center)"
-            >
-              <div class="res-info">
-                <span class="res-name">{{ center.name }}</span>
-                <span class="res-reg">{{ center.region }}</span>
-              </div>
-              <el-tag size="small" :type="center.type === 'hub' ? 'primary' : 'info'">
-                {{ center.type === 'hub' ? '分拨中心' : '集配站' }}
-              </el-tag>
-            </div>
-          </div>
-        </div>
-
         <!-- 当前非总部机构时的提示 Banner -->
-        <div v-else class="branch-view-banner">
+        <div v-if="!isHeadquarter" class="branch-view-banner">
           <div class="bb-left">
             <el-tag size="small" type="warning" effect="dark">分机构数据</el-tag>
             <span class="bb-txt">当前查看：<b>{{ currentOrg.name }}</b> 独立运营指标</span>
@@ -131,7 +94,7 @@
           </el-button>
         </div>
 
-        <!-- 4. 顶部 2 栏切换：业务数据 vs 基础数据 -->
+        <!-- 4. 顶部 2 栏切换：业务信息 vs 基础信息 -->
         <div class="top-segmented-bar">
           <div
             class="segment-item"
@@ -139,7 +102,7 @@
             @click="switchMainTab('business')"
           >
             <el-icon class="seg-icon"><DataAnalysis /></el-icon>
-            <span>业务数据</span>
+            <span>业务信息</span>
             <div v-if="activeMainTab === 'business'" class="active-indicator"></div>
           </div>
           <div
@@ -148,205 +111,116 @@
             @click="switchMainTab('basic')"
           >
             <el-icon class="seg-icon"><Files /></el-icon>
-            <span>基础数据</span>
+            <span>基础信息</span>
             <div v-if="activeMainTab === 'basic'" class="active-indicator"></div>
           </div>
         </div>
 
         <!-- 5. 可滚动卡片内容区 -->
-        <div class="cards-scroll-body" ref="scrollContainer" @click="isSearching = false">
+        <div class="cards-scroll-body" ref="scrollContainer">
           <!-- 业务数据分类 -->
           <template v-if="activeMainTab === 'business'">
             <div class="category-header-banner">
               <div class="banner-title">
                 <span class="dot"></span>
                 <span>{{ currentSubCategoryTitle }}</span>
-                <span class="org-scope-badge">{{ isHeadquarter ? '全网汇总' : currentOrg.name }}</span>
               </div>
-              <span class="banner-sub">共 {{ currentMetricList.length }} 项监控指标 (默认T-1, 出站T-2)</span>
+            </div>
+
+            <!-- 顶部固定趋势抽屉：点击任意指标卡在顶部显示该指标近30天走势（无动画） -->
+            <div v-if="activeTrendKey" class="trend-drawer">
+              <div class="trend-head">
+                <div class="trend-title">
+                  <span class="metric-name">{{ trendMetric?.displayName }}</span>
+                  <span class="trend-range">近30天</span>
+                </div>
+                <span class="trend-close" role="button" aria-label="关闭趋势" @click="closeTrend">×</span>
+              </div>
+              <div class="trend-chart-box" ref="trendChartEl"></div>
             </div>
 
             <div v-if="currentMetricList.length === 0" class="empty-tip">
               <el-empty description="暂无该分类的指标数据" />
             </div>
 
-            <!-- 标准指标卡片列表 -->
-            <div
-              v-for="item in currentMetricList"
-              :key="item.id"
-              class="metric-card"
-              :class="{ 'expanded': expandedMap[item.metricKey] }"
-            >
-              <!-- Card Header -->
-              <div class="card-header" @click="toggleExpand(item.metricKey)">
-                <div class="metric-name-group">
+            <!-- 看板条目：按组件类型渲染（趋势图 / 饼图 / 表格 / 默认紧凑指标卡） -->
+            <template v-for="item in currentMetricList" :key="item.id">
+              <!-- 趋势图组件 -->
+              <div v-if="item.widget === 'trend'" class="metric-card widget-card">
+                <div class="widget-head">
                   <span class="metric-name">{{ item.displayName }}</span>
-                  <!-- 需求②: 出站及时率特别展示 T-2 归档角标 -->
-                  <el-tag
-                    v-if="item.metricKey === 'outbound_timeliness_rate'"
-                    size="small"
-                    type="danger"
-                    effect="dark"
-                    class="t2-tag"
-                  >
-                    T-2 数据
-                  </el-tag>
-                  <el-tag
-                    v-else
-                    size="small"
-                    :type="item.trendType === 'positive' ? 'success' : 'warning'"
-                    effect="plain"
-                    class="trend-tag"
-                  >
-                    {{ item.trendType === 'positive' ? '正向指标' : '逆向指标' }}
-                  </el-tag>
+                  <span class="widget-sub">近30天趋势 · 单位 {{ item.unit }}</span>
                 </div>
-
-                <div class="header-actions">
-                  <span class="tap-hint">{{ expandedMap[item.metricKey] ? '折叠趋势' : '点击趋势' }}</span>
-                  <div class="expand-icon" :class="{ 'rotated': expandedMap[item.metricKey] }">
-                    <el-icon><ArrowDown /></el-icon>
-                  </div>
-                </div>
+                <TrendWidget :item="item" />
               </div>
 
-              <!-- Card Value Row (需求④: 点击数值查看30天折线趋势，配置工具字体颜色生效) -->
-              <div class="card-value-row" @click="toggleExpand(item.metricKey)">
-                <div class="val-main-box">
-                  <span
-                    class="main-val"
-                    :style="{ color: getMetricValueColor(item) }"
-                  >
-                    {{ formatNumber(getScopedValue(item)) }}
-                  </span>
-                  <span v-if="item.unit" class="unit">{{ item.unit }}</span>
+              <!-- 饼图组件（各机构分布） -->
+              <div v-else-if="item.widget === 'pie'" class="metric-card widget-card">
+                <div class="widget-head">
+                  <span class="metric-name">{{ item.displayName }}</span>
+                  <span class="widget-sub">各机构分布 · 单位 {{ item.unit }}</span>
                 </div>
-
-                <!-- 目标值展示 (配置工具③配置的目标值) -->
-                <div v-if="item.targetValue" class="target-val-box">
-                  <span class="t-lbl">目标:</span>
-                  <span class="t-val">{{ formatNumber(getScopedTarget(item)) }}{{ item.unit }}</span>
-                  <span
-                    class="t-status"
-                    :class="isTargetAchieved(item) ? 'achieved' : 'unachieved'"
-                  >
-                    {{ isTargetAchieved(item) ? '已达标' : '未达标' }}
-                  </span>
-                </div>
+                <PieWidget
+                  v-if="(breakdownMap[item.metricKey] ?? []).length > 0"
+                  :item="item"
+                  :rows="breakdownMap[item.metricKey] ?? []"
+                />
+                <div v-else class="widget-empty">各机构分布加载中…</div>
               </div>
 
-              <!-- Card Rates Row (日环比 / 周同比，配置工具④字体颜色生效) -->
-              <div class="card-rates-row">
-                <!-- 日环比 -->
-                <div
-                  class="rate-badge"
-                  :style="getRateBadgeStyle(item.dod ?? 0, item)"
-                >
-                  <span class="rate-label">日环比</span>
-                  <el-icon v-if="(item.dod ?? 0) > 0"><Top /></el-icon>
-                  <el-icon v-else-if="(item.dod ?? 0) < 0"><Bottom /></el-icon>
-                  <span class="rate-val">{{ Math.abs(item.dod ?? 0) }}%</span>
+              <!-- 表格组件（各机构明细） -->
+              <div v-else-if="item.widget === 'table'" class="metric-card widget-card">
+                <div class="widget-head">
+                  <span class="metric-name">{{ item.displayName }}</span>
+                  <span class="widget-sub">各机构明细</span>
                 </div>
-
-                <!-- 周同比 -->
-                <div
-                  class="rate-badge"
-                  :style="getRateBadgeStyle(item.wow ?? 0, item)"
-                >
-                  <span class="rate-label">周同比</span>
-                  <el-icon v-if="(item.wow ?? 0) > 0"><Top /></el-icon>
-                  <el-icon v-else-if="(item.wow ?? 0) < 0"><Bottom /></el-icon>
-                  <span class="rate-val">{{ Math.abs(item.wow ?? 0) }}%</span>
-                </div>
-
-                <!-- 需求④: 总部机构下，每项数据支持下钻到中心&集配 (例如总操作量 -> 广州, 京津冀, 成都...) -->
-                <div
-                  v-if="isHeadquarter"
-                  class="breakdown-toggle-btn"
-                  :class="{ 'active': breakdownMap[item.metricKey] }"
-                  @click.stop="toggleBreakdown(item.metricKey)"
-                >
-                  <el-icon><Histogram /></el-icon>
-                  <span>{{ breakdownMap[item.metricKey] ? '收起下钻' : '下钻分拨&集配' }}</span>
-                </div>
+                <TableWidget :item="item" :rows="breakdownMap[item.metricKey] ?? []" />
               </div>
 
-              <!-- 需求④: 下钻展示各大分拨中心与集配站的贡献明细列表 -->
-              <transition name="drilldown">
-                <div v-if="breakdownMap[item.metricKey]" class="center-breakdown-panel" @click.stop>
-                  <div class="breakdown-header">
-                    <div class="bh-title">
-                      <el-icon><OfficeBuilding /></el-icon>
-                      <span>{{ item.displayName }} - 各中心/集配下钻排行</span>
-                    </div>
-                    <span class="bh-tip">点击中心可切换深入查看</span>
+              <!-- 默认紧凑指标卡：名称居左、数值居中、日环比居右；点击卡片本体展开/收起趋势 -->
+              <div
+                v-else
+                class="metric-card"
+                :class="{ 'trend-active': activeTrendKey === item.metricKey }"
+                role="button"
+                tabindex="0"
+                :aria-expanded="activeTrendKey === item.metricKey ? 'true' : 'false'"
+                :aria-label="`${item.displayName}，回车在顶部显示或收起趋势`"
+                @click="toggleExpand(item.metricKey)"
+                @keydown.enter.prevent="toggleExpand(item.metricKey)"
+                @keydown.space.prevent="toggleExpand(item.metricKey)"
+              >
+                <div class="card-compact-row">
+                  <div class="metric-name-group">
+                    <span class="metric-name">{{ item.displayName }}</span>
                   </div>
 
-                  <div class="breakdown-list">
-                    <div
-                      v-for="(subCenter, bIdx) in metricStore.getMetricBreakdown(item.metricKey)"
-                      :key="subCenter.orgId"
-                      class="breakdown-item-row"
-                      @click="drillIntoCenter(subCenter.orgId)"
-                    >
-                      <div class="center-rank">
-                        <span class="rank-idx" :class="{ 'top-3': bIdx < 3 }">{{ bIdx + 1 }}</span>
-                        <div class="center-name-box">
-                          <span class="center-name">{{ subCenter.orgName }}</span>
-                          <span class="center-type">{{ subCenter.region }} · {{ subCenter.type }}</span>
-                        </div>
-                      </div>
-
-                      <div class="center-val-box">
-                        <div class="val-line">
-                          <span class="b-val">{{ subCenter.value }}</span>
-                          <span class="b-u">{{ subCenter.unit }}</span>
-                        </div>
-                        <div class="b-dod" :class="subCenter.dod >= 0 ? 'text-rise' : 'text-fall'">
-                          环比: {{ subCenter.dod >= 0 ? '+' : '' }}{{ subCenter.dod }}%
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </transition>
-
-              <!-- 需求③: ECharts 30天完成值趋势图 (点击点显示日期和完成值) -->
-              <transition name="drilldown">
-                <div
-                  v-if="expandedMap[item.metricKey]"
-                  class="chart-drawer"
-                  @click.stop
-                >
-                  <div class="chart-title">
-                    <span class="title-text">
-                      <el-icon><TrendCharts /></el-icon> 近 30 天走势波动 (点击坐标点查看明细)
+                  <!-- 主数值：总部点击数值 → 跳转各中心指标列表页；点击卡片其余区域 → 出趋势 -->
+                  <div
+                    class="val-main-box"
+                    :class="{ 'clickable': isHeadquarter }"
+                    role="button"
+                    :tabindex="isHeadquarter ? 0 : -1"
+                    :title="valueTooltip(item)"
+                    :aria-label="valueTooltip(item)"
+                    @click.stop="goBreakdown(item)"
+                    @keydown.enter.stop.prevent="goBreakdown(item)"
+                    @keydown.space.stop.prevent="goBreakdown(item)"
+                  >
+                    <span class="main-val" :style="{ color: getMetricValueColor(item) }">
+                      {{ formatValueByType(getScopedValue(item), item) }}
                     </span>
-                    <span v-if="selectedChartPoint[item.metricKey]" class="active-point-badge">
-                      已选: {{ selectedChartPoint[item.metricKey].date }} ({{ selectedChartPoint[item.metricKey].value }}{{ item.unit }})
-                    </span>
+                    <span v-if="getScopedValue(item) == null" class="no-data-badge">暂无数据</span>
                   </div>
 
-                  <!-- 选中点的交互明细条 (需求③) -->
-                  <div v-if="selectedChartPoint[item.metricKey]" class="point-detail-bar">
-                    <div class="pd-item">
-                      <span class="pd-lbl">日期:</span>
-                      <span class="pd-val">{{ selectedChartPoint[item.metricKey].date }}</span>
-                    </div>
-                    <div class="pd-item">
-                      <span class="pd-lbl">完成值:</span>
-                      <span class="pd-val highlight">{{ selectedChartPoint[item.metricKey].value }} {{ item.unit }}</span>
-                    </div>
-                    <div v-if="item.targetValue" class="pd-item">
-                      <span class="pd-lbl">目标值:</span>
-                      <span class="pd-val">{{ formatNumber(getScopedTarget(item)) }} {{ item.unit }}</span>
-                    </div>
+                  <!-- 日环比 (配置工具④字体颜色生效)：↑/↓ 符号表方向，差值按"数值类型"格式展示 -->
+                  <div class="rate-badge" :style="getRateBadgeStyle(getDodDiff(item), item)">
+                    <span class="rate-symbol">{{ getDodDiff(item) > 0 ? '↑' : getDodDiff(item) < 0 ? '↓' : '—' }}</span>
+                    <span class="rate-val">{{ formatValueByType(Math.abs(getDodDiff(item)), item) }}</span>
                   </div>
-
-                  <div class="echart-box" :ref="el => setChartRef(el, item.metricKey)"></div>
                 </div>
-              </transition>
-            </div>
+              </div>
+            </template>
           </template>
 
           <!-- 基础数据分类 -->
@@ -445,11 +319,11 @@
                   </div>
                   <div class="mat-right">
                     <div class="mat-val">
-                      {{ formatNumber(Number(mat.value) * currentOrg.ratio) }}
+                      {{ formatNumber(getScopedValue(mat) ?? 0) }}
                       <span class="unit">{{ mat.unit }}</span>
                     </div>
                     <div class="mat-trend">
-                      周环比: <span class="text-success">+{{ mat.wow }}%</span>
+                      周环比: <span class="text-success">{{ getWowDiff(mat) >= 0 ? '+' : '' }}{{ getWowDiff(mat) }}%</span>
                     </div>
                   </div>
                 </div>
@@ -466,7 +340,7 @@
                 </div>
                 <div class="outlet-main-stat">
                   <div class="huge-number">
-                    {{ Math.round(1680 * currentOrg.ratio) }} <span class="unit">家</span>
+                    {{ getOutletCount('total_outlets_count') }} <span class="unit">家</span>
                   </div>
                   <div class="sub-lbl">服务网点总数 (覆盖周边重点核心商圈及冷链集配网络)</div>
                 </div>
@@ -474,12 +348,12 @@
                 <!-- 进度条占比 -->
                 <div class="progress-section">
                   <div class="prog-labels">
-                    <span class="delivery-lbl">交货网点 {{ Math.round(1120 * currentOrg.ratio) }} 家 (66.7%)</span>
-                    <span class="pickup-lbl">提货网点 {{ Math.round(560 * currentOrg.ratio) }} 家 (33.3%)</span>
+                    <span class="delivery-lbl">交货网点 {{ getOutletCount('delivery_outlets_count') }} 家 ({{ outletPct('delivery_outlets_count') }}%)</span>
+                    <span class="pickup-lbl">提货网点 {{ getOutletCount('pickup_outlets_count') }} 家 ({{ outletPct('pickup_outlets_count') }}%)</span>
                   </div>
                   <div class="dual-progress-bar">
-                    <div class="bar-delivery" style="width: 66.7%"></div>
-                    <div class="bar-pickup" style="width: 33.3%"></div>
+                    <div class="bar-delivery" :style="{ width: outletPct('delivery_outlets_count') + '%' }"></div>
+                    <div class="bar-pickup" :style="{ width: outletPct('pickup_outlets_count') + '%' }"></div>
                   </div>
                 </div>
               </div>
@@ -501,7 +375,7 @@
                   </div>
                   <div class="card-info">
                     <div class="name">交货网点数</div>
-                    <div class="val">{{ Math.round(1120 * currentOrg.ratio) }} <span class="u">家</span></div>
+                    <div class="val">{{ getOutletCount('delivery_outlets_count') }} <span class="u">家</span></div>
                     <div class="desc">截单时间 · 规划交货时间</div>
                   </div>
                 </div>
@@ -521,7 +395,7 @@
                   </div>
                   <div class="card-info">
                     <div class="name">提货网点数</div>
-                    <div class="val">{{ Math.round(560 * currentOrg.ratio) }} <span class="u">家</span></div>
+                    <div class="val">{{ getOutletCount('pickup_outlets_count') }} <span class="u">家</span></div>
                     <div class="desc">提货截单 · 打卡 · 规划发车</div>
                   </div>
                 </div>
@@ -534,7 +408,7 @@
                     <div class="dh-title">
                       <el-icon class="text-delivery"><Van /></el-icon>
                       <span>交货网点排期明细</span>
-                      <span class="count-tag">共 {{ Math.round(1120 * currentOrg.ratio) }} 家</span>
+                      <span class="count-tag">共 {{ getOutletCount('delivery_outlets_count') }} 家</span>
                     </div>
                     <span class="close-txt" @click="expandedOutletType = null">收起</span>
                   </div>
@@ -567,7 +441,7 @@
                     <div class="dh-title">
                       <el-icon class="text-pickup"><Box /></el-icon>
                       <span>提货网点时效明细</span>
-                      <span class="count-tag">共 {{ Math.round(560 * currentOrg.ratio) }} 家</span>
+                      <span class="count-tag">共 {{ getOutletCount('pickup_outlets_count') }} 家</span>
                     </div>
                     <span class="close-txt" @click="expandedOutletType = null">收起</span>
                   </div>
@@ -616,15 +490,43 @@
             <span v-if="activeSubTab === tab.key" class="tab-dot"></span>
           </div>
         </div>
+
+        <!-- 真机内机构切换抽屉（点击顶部机构名打开） -->
+        <div v-if="showOrgDrawer" class="org-drawer-mask" @click="showOrgDrawer = false">
+          <div class="org-drawer" @click.stop>
+            <div class="org-drawer-head">
+              <span class="org-drawer-title">切换查看机构</span>
+              <el-icon class="org-drawer-close" @click="showOrgDrawer = false"><CircleClose /></el-icon>
+            </div>
+            <div
+              v-for="org in metricStore.orgList"
+              :key="org.id"
+              class="org-drawer-item"
+              :class="{ active: org.id === metricStore.currentOrgId }"
+              @click="selectOrg(org.id)"
+            >
+              <span class="org-drawer-name">{{ org.name }}</span>
+              <el-tag size="small" :type="org.type === 'headquarter' ? 'danger' : org.type === 'hub' ? 'primary' : 'info'">
+                {{ org.type === 'headquarter' ? '总部' : org.type === 'hub' ? '分拨中心' : '集配站' }}
+              </el-tag>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import { ref, computed, nextTick, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+// 按需引入 echarts，减小打包体积（仅折线图所需模块）
+import * as echarts from 'echarts/core'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+
+echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 import {
   Cellphone,
   Setting,
@@ -653,23 +555,49 @@ import {
 import {
   useMetricConfigStore,
   MainCategory,
-  MetricConfigItem,
   OrgUnit
 } from '@/store/modules/metricConfig'
+import { useDashboardStore, type RenderItem } from '@/store/modules/dashboardConfig'
+import { useMetricRegistryStore } from '@/metrics-platform/registry'
+import { useMetricQueryStore } from '@/metrics-platform/query-service'
+import { matchDimension } from '@/metrics-platform/dimensions'
+import type { BreakdownRow } from '@/metrics-platform/types'
+import TrendWidget from './widgets/TrendWidget.vue'
+import PieWidget from './widgets/PieWidget.vue'
+import TableWidget from './widgets/TableWidget.vue'
 
 const router = useRouter()
+const route = useRoute()
 const metricStore = useMetricConfigStore()
+const boardStore = useDashboardStore()
+const registryStore = useMetricRegistryStore()
+const queryStore = useMetricQueryStore()
 
 const viewMode = ref<'mobile' | 'responsive'>('mobile')
-// 需求②: 当日默认展示 T-1 日数据 (2026-09-21)
-const selectedDate = ref('2026-09-21')
+// 需求②: 当日默认展示 T-1 日数据（真实系统时间的昨天）
+const yd = new Date(Date.now() - 24 * 3600 * 1000)
+const selectedDate = ref(
+  `${yd.getFullYear()}-${String(yd.getMonth() + 1).padStart(2, '0')}-${String(yd.getDate()).padStart(2, '0')}`
+)
 const currentClock = ref('09:41')
 const scrollContainer = ref<HTMLElement | null>(null)
 
-// 需求⑤: 顶部中心搜索
-const centerSearchKeyword = ref('')
-const isSearching = ref(false)
 const showOrgDrawer = ref(false)
+
+// 归档日期限选最近31天（含今天，不可选未来）
+const disableOutOf31 = (date: Date) => {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const min = today.getTime() - 30 * 24 * 3600 * 1000
+  return date.getTime() > today.getTime() || date.getTime() < min
+}
+
+// 真机内选择机构
+const selectOrg = (orgId: string) => {
+  metricStore.currentOrgId = orgId
+  showOrgDrawer.value = false
+  onOrgChange()
+}
 
 // 当前选中的机构对象
 const currentOrg = computed<OrgUnit>(() => {
@@ -678,20 +606,96 @@ const currentOrg = computed<OrgUnit>(() => {
 
 const isHeadquarter = computed(() => currentOrg.value.type === 'headquarter')
 
-// 搜索匹配的分拨中心/集配站
-const filteredSearchCenters = computed(() => {
-  if (!centerSearchKeyword.value.trim()) return []
-  const kw = centerSearchKeyword.value.trim().toLowerCase()
-  return metricStore.orgList.filter(o => o.type !== 'headquarter' && (
-    o.name.toLowerCase().includes(kw) || o.region.toLowerCase().includes(kw)
-  ))
+// ================= 控制塔：看板解析（一机构一看板原则） =================
+// 切换器列出全部「启用中」看板：范围外的标注说明、仍可手动选中预览；
+// 自动命中优先专属看板（维度命中），无专属才回退默认看板
+const selectableBoards = computed(() =>
+  boardStore.boards
+    .filter(b => b.status === 'enabled')
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+)
+const activeBoardId = ref<string | null>(null)
+
+const activeBoard = computed(() => {
+  const picked = activeBoardId.value
+    ? selectableBoards.value.find(b => b.id === activeBoardId.value)
+    : null
+  if (picked) return { board: picked, isFallback: false }
+  return boardStore.resolveBoard(metricStore.currentOrgId)
 })
 
-const selectSearchedCenter = (center: OrgUnit) => {
-  metricStore.currentOrgId = center.id
-  centerSearchKeyword.value = ''
-  isSearching.value = false
+// 选择器显示当前实际渲染的看板；清除（×）回到自动匹配
+const boardSelectValue = computed<string | null>({
+  get: () => activeBoard.value.board?.id ?? null,
+  set: v => {
+    activeBoardId.value = v
+  }
+})
+
+// 当前机构未命中任何专属看板 → 回退默认看板提示
+const isFallbackBoard = computed(() => activeBoard.value.isFallback && !!activeBoard.value.board)
+
+// 下拉选项文案：默认看板/范围外看板加说明
+const boardOptionLabel = (b: { id: string; name: string; isSystem?: boolean; dimensionScope: { orgTypes: string[]; regionIds: string[]; orgIds: string[] } }) => {
+  if (b.isSystem) return `${b.name}（默认）`
+  return matchDimension(b.dimensionScope, metricStore.currentOrgId)
+    ? b.name
+    : `${b.name}（当前机构不在范围）`
 }
+
+// 渲染条目：看板覆盖 + 注册表定义 + legacy 读穿的合并结果
+const renderItems = computed<RenderItem[]>(() =>
+  activeBoard.value.board ? boardStore.resolveItems(activeBoard.value.board.id) : []
+)
+
+// 当前看板可见且在线的指标键集合 → 统一取数（机构/日期/键集变化时自动刷新）
+const visibleKeys = computed(() =>
+  renderItems.value.filter(i => i.isVisible && i.isOnline).map(i => i.metricKey)
+)
+
+watch(
+  [visibleKeys, () => metricStore.currentOrgId, () => selectedDate.value],
+  ([keys, orgId, date]) => {
+    queryStore.ensureQuery(keys, orgId, date)
+  },
+  { immediate: true }
+)
+
+// ---------- 组件化条目：饼图/表格需要各机构分布（breakdown）数据 ----------
+const breakdownMap = ref<Record<string, BreakdownRow[]>>({})
+
+const widgetMetricKeys = computed(() =>
+  renderItems.value
+    .filter(i => i.isVisible && i.isOnline && (i.widget === 'pie' || i.widget === 'table'))
+    .map(i => i.metricKey)
+)
+
+watch(
+  [widgetMetricKeys, () => metricStore.currentOrgId, () => selectedDate.value],
+  async ([keys, orgId, date]) => {
+    for (const key of keys) {
+      breakdownMap.value[key] = await queryStore.queryBreakdown(key, orgId, date)
+    }
+  },
+  { immediate: true }
+)
+
+// 深链：/mobile-dashboard?boardId=xxx（仅接受启用中的看板）
+const applyBoardQueryParam = () => {
+  const q = String(route.query.boardId || '')
+  if (!q) return
+  if (selectableBoards.value.some(b => b.id === q)) {
+    activeBoardId.value = q
+  }
+}
+watch(() => route.query.boardId, applyBoardQueryParam, { immediate: true })
+
+// 所选看板被停用/删除后清除手动选择，回到自动匹配
+watch(selectableBoards, list => {
+  if (activeBoardId.value && !list.some(b => b.id === activeBoardId.value)) {
+    activeBoardId.value = null
+  }
+})
 
 const onOrgChange = () => {
   if (scrollContainer.value) {
@@ -757,33 +761,21 @@ const toggleOutletExpand = (type: 'delivery' | 'pickup') => {
   }
 }
 
-// 需求④: 控制各指标下钻各大中心明细的展开状态
-const breakdownMap = ref<Record<string, boolean>>({})
-
-const toggleBreakdown = (metricKey: string) => {
-  breakdownMap.value[metricKey] = !breakdownMap.value[metricKey]
+// 需求④: 总部点击数值 → 跳转各中心指标列表页；非总部视角数值不可点击
+const goBreakdown = (item: RenderItem) => {
+  if (!isHeadquarter.value) return
+  router.push({ path: '/metric-breakdown', query: { metric: item.metricKey } })
 }
 
-const drillIntoCenter = (orgId: string) => {
-  metricStore.currentOrgId = orgId
-}
+// 需求①: 指标数值统一来自指标平台取数服务（P0-1 修复：页面端禁止 ratio 缩放）
+// value/target 为 null 表示当日无数据，卡片显示 "-"
+const getScopedValue = (item: RenderItem): number | null => queryStore.valueOf(item.metricKey)
 
-// 需求①: 根据查看机构动态计算指标数值
-const getScopedValue = (item: MetricConfigItem) => {
-  if (typeof item.value !== 'number') return item.value ?? 0
-  if (isHeadquarter.value) return item.value
-  // 分拨中心/集配站显示本部门数据
-  return Number((item.value * currentOrg.value.ratio).toFixed(1))
-}
-
-const getScopedTarget = (item: MetricConfigItem) => {
-  if (!item.targetValue) return null
-  if (isHeadquarter.value) return item.targetValue
-  return Number((item.targetValue * currentOrg.value.ratio).toFixed(1))
-}
+const getScopedTarget = (item: RenderItem): number | null =>
+  queryStore.getResult(item.metricKey)?.targetValue ?? null
 
 // 判定是否达成目标
-const isTargetAchieved = (item: MetricConfigItem) => {
+const isTargetAchieved = (item: RenderItem) => {
   const val = getScopedValue(item)
   const target = getScopedTarget(item)
   if (typeof val !== 'number' || typeof target !== 'number') return true
@@ -795,109 +787,156 @@ const isTargetAchieved = (item: MetricConfigItem) => {
 }
 
 // 获取完成值字体颜色 (根据配置工具④是否达成目标值配置)
-const getMetricValueColor = (item: MetricConfigItem) => {
-  if (!item.targetValue) return '#0f172a'
+const getMetricValueColor = (item: RenderItem) => {
+  if (!getScopedTarget(item)) return '#0f172a'
   const achieved = isTargetAchieved(item)
-  return achieved ? (item.achievedColor || '#16a34a') : (item.unachievedColor || '#dc2626')
+  // #15803d 对白底 5.02:1，满足 WCAG AA（原 #16a34a 仅 3.30:1）
+  return achieved ? (item.achievedColor || '#15803d') : (item.unachievedColor || '#dc2626')
 }
 
 // 获取环比徽章样式 (配置工具④字体颜色配置生效)
-const getRateBadgeStyle = (rate: number, item: MetricConfigItem) => {
-  if (rate === 0) return { background: '#f1f5f9', color: '#94a3b8' }
+// 默认字色均按所在底色校准至 WCAG AA ≥4.5:1
+const getRateBadgeStyle = (rate: number, item: RenderItem) => {
+  if (rate === 0) return { color: '#475569', background: 'transparent' }
   const isUp = rate > 0
-  const color = isUp ? (item.dodRiseColor || '#ef4444') : (item.dodFallColor || '#22c55e')
-  const bg = isUp ? '#fef2f2' : '#f0fdf4'
+  const color = isUp ? (item.dodRiseColor || '#b91c1c') : (item.dodFallColor || '#166534')
   return {
     color,
-    background: bg
+    background: 'transparent'
   }
 }
 
-// 过滤当前子分类下的指标列表
+// 无障碍/悬停提示：卡片行不展示目标徽标，达标状态通过 title 与 aria-label 声明，
+// 避免"仅靠颜色传达达标/未达标"
+const valueTooltip = (item: RenderItem) => {
+  const parts: string[] = [item.displayName]
+  if (getScopedTarget(item)) {
+    parts.push(isTargetAchieved(item) ? '已达标' : '未达标')
+  }
+  if (getScopedValue(item) == null) {
+    parts.push('当日暂无数据')
+  }
+  if (isHeadquarter.value) {
+    parts.push('点击查看各中心指标明细')
+  }
+  return parts.join(' · ')
+}
+
+// 过滤当前子分类下的指标列表（来自当前看板的渲染条目，已按 sortOrder 排序）
 const getMetricsBySub = (subKey: string) => {
-  return metricStore.configs
-    .filter(c => c.subCategory === subKey && c.isVisible)
-    .sort((a, b) => a.sortOrder - b.sortOrder)
+  return renderItems.value
+    .filter(c => c.subCategory === subKey && c.isVisible && c.isOnline)
 }
 
 const currentMetricList = computed(() => {
   return getMetricsBySub(activeSubTab.value)
 })
 
-// 控制展开折叠与 ECharts 实例管理 (需求③: 点击折线图上的某个点显示日期和完成值)
-const expandedMap = ref<Record<string, boolean>>({})
-const chartInstances: Record<string, echarts.ECharts> = {}
-const chartDomRefs: Record<string, HTMLElement> = {}
-const selectedChartPoint = ref<Record<string, { date: string; value: number }>>({})
+// 顶部固定趋势抽屉 (需求③: 点击任意指标卡，趋势图固定在列表顶部出现，无动画；
+// 再次点击同一卡片或点 × 收起，数值通过 ECharts tooltip 悬停查看)
+const activeTrendKey = ref<string | null>(null)
+const trendChartEl = ref<HTMLElement | null>(null)
+let trendChart: echarts.EChartsType | null = null
 
-const setChartRef = (el: any, key: string) => {
-  if (el) {
-    chartDomRefs[key] = el as HTMLElement
-  }
-}
+const trendMetric = computed(() => {
+  if (!activeTrendKey.value) return null
+  return renderItems.value.find(c => c.metricKey === activeTrendKey.value) || null
+})
 
 const formatNumber = (val: number | string) => {
   if (typeof val === 'number') {
-    return val.toLocaleString('zh-CN')
+    // 统一保留 1 位小数，保证多行数值位数纵向对齐（避免 864 与 864.2 混排错位）
+    return Number(val.toFixed(1)).toLocaleString('zh-CN', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1
+    })
   }
   return val
 }
 
-const toggleExpand = async (metricKey: string) => {
-  expandedMap.value[metricKey] = !expandedMap.value[metricKey]
+// 按配置工具的"数值类型"两级规则格式化：整数 / 小数(N位) / 百分比(N位，追加 % 号)
+// val 为 null（当日无数据）时显示 "-"
+const formatValueByType = (val: number | null | undefined, item?: RenderItem | null) => {
+  if (val == null) return '-'
+  const v = Number(val)
+  if (Number.isNaN(v)) return val
+  if (item?.valueType === 'int') {
+    return Math.round(v).toLocaleString('zh-CN')
+  }
+  if (item?.valueType === 'percent') {
+    const decimals = item?.valueDecimals ?? 1
+    return `${v.toFixed(decimals)}%`
+  }
+  const decimals = item?.valueDecimals ?? 1
+  return v.toLocaleString('zh-CN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+}
 
-  if (expandedMap.value[metricKey]) {
-    await nextTick()
-    setTimeout(() => {
-      renderChart(metricKey)
-    }, 100)
-  } else {
-    if (chartInstances[metricKey]) {
-      chartInstances[metricKey].dispose()
-      delete chartInstances[metricKey]
-    }
+// 日环比：来自指标平台取数结果（与趋势序列同源，绝对差值，按"数值类型"格式展示）
+const getDodDiff = (item: RenderItem): number => queryStore.getResult(item.metricKey)?.dod ?? 0
+
+// 周同比差值（物资信息卡片用）
+const getWowDiff = (item: RenderItem): number => queryStore.getResult(item.metricKey)?.wow ?? 0
+
+// 服务网点卡片取数（交货/提货/网点总数均已注册为指标）
+const getOutletCount = (metricKey: string): number => Math.round(queryStore.valueOf(metricKey) ?? 0)
+
+// 交货/提货网点占比（以两者之和为分母）
+const outletPct = (metricKey: string): string => {
+  const delivery = queryStore.valueOf('delivery_outlets_count') ?? 0
+  const pickup = queryStore.valueOf('pickup_outlets_count') ?? 0
+  const total = delivery + pickup
+  if (total <= 0) return '0.0'
+  const part = metricKey === 'delivery_outlets_count' ? delivery : pickup
+  return ((part / total) * 100).toFixed(1)
+}
+
+const toggleExpand = async (metricKey: string) => {
+  if (activeTrendKey.value === metricKey) {
+    closeTrend()
+    return
+  }
+  activeTrendKey.value = metricKey
+  await nextTick()
+  setTimeout(() => {
+    renderChart(metricKey)
+  }, 60)
+}
+
+const closeTrend = () => {
+  activeTrendKey.value = null
+  if (trendChart) {
+    trendChart.dispose()
+    trendChart = null
   }
 }
 
-// 需求③: 渲染近 30 天 ECharts 走势，点击折线图上的点显示日期和完成值
+// 需求③: 渲染近 30 天 ECharts 走势，数值通过 tooltip 悬停查看
 const renderChart = (metricKey: string) => {
-  const dom = chartDomRefs[metricKey]
+  const dom = trendChartEl.value
   if (!dom) return
 
-  if (chartInstances[metricKey]) {
-    chartInstances[metricKey].dispose()
+  if (trendChart) {
+    trendChart.dispose()
+    trendChart = null
   }
 
   const chart = echarts.init(dom)
-  chartInstances[metricKey] = chart
+  trendChart = chart
 
-  const config = metricStore.configs.find(c => c.metricKey === metricKey)
-  const scopedBase = getScopedValue(config || { value: 100 } as any)
-  const baseNum = typeof scopedBase === 'number' ? scopedBase : 100
+  const config = trendMetric.value
 
-  // 模拟近 30 天走势数据
-  const dates: string[] = []
-  const values: number[] = []
-  const now = new Date()
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 24 * 3600 * 1000)
-    dates.push(`${d.getMonth() + 1}月${d.getDate()}日`)
-    const fluctuation = (Math.sin(i / 2.5) * 0.12 + (Math.random() - 0.5) * 0.05)
-    const val = Number((baseNum * (1 + fluctuation)).toFixed(1))
-    values.push(val)
-  }
-
-  // 默认选中最新点
-  selectedChartPoint.value[metricKey] = {
-    date: dates[dates.length - 1],
-    value: values[values.length - 1]
-  }
+  // 走势序列来自指标平台取数结果（与卡片数值/日环比同源）
+  const series = queryStore.getResult(metricKey)?.trendSeries ?? []
+  const dates = series.map(p => p.date.slice(5))
+  const values = series.map(p => p.value)
 
   const isPositive = config?.trendType === 'positive'
-  const themeColor = isPositive ? '#f56c6c' : '#00bebe'
-  const areaColor = isPositive ? 'rgba(245, 108, 108, 0.18)' : 'rgba(0, 190, 190, 0.18)'
+  // 折线为图形元素，需满足对白底 3:1；与徽标配色同源（#b91c1c 6.47:1 / #0e8f8f 3.15:1）
+  const themeColor = isPositive ? (config?.dodRiseColor || '#b91c1c') : '#0e8f8f'
+  const areaColor = isPositive ? 'rgba(185, 28, 28, 0.18)' : 'rgba(14, 143, 143, 0.18)'
 
-  const option: echarts.EChartsOption = {
+  const option: echarts.EChartsCoreOption = {
+    animation: false,
     grid: {
       left: 42,
       right: 14,
@@ -922,23 +961,22 @@ const renderChart = (metricKey: string) => {
       data: dates,
       axisLine: { lineStyle: { color: '#e4e7ed' } },
       axisTick: { show: false },
-      axisLabel: { color: '#909399', fontSize: 9, interval: 5 }
+      axisLabel: { color: '#6b7280', fontSize: 10, interval: 5 }
     },
     yAxis: {
       type: 'value',
       scale: true,
       splitLine: { show: false },
-      axisLabel: { color: '#909399', fontSize: 9 }
+      axisLabel: { color: '#6b7280', fontSize: 10 }
     },
     series: [
       {
         name: config?.displayName || '完成值',
         type: 'line',
         smooth: true,
-        showSymbol: true,
-        symbolSize: 6,
+        showSymbol: false,
         data: values,
-        lineStyle: { width: 2.4, color: themeColor },
+        lineStyle: { width: 2, color: themeColor },
         itemStyle: { color: themeColor },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
@@ -951,25 +989,24 @@ const renderChart = (metricKey: string) => {
   }
 
   chart.setOption(option)
-
-  // 需求③: 点击折线图上的某个点，显示日期和完成值
-  chart.on('click', (params: any) => {
-    if (params && params.name) {
-      selectedChartPoint.value[metricKey] = {
-        date: params.name,
-        value: params.value
-      }
-    }
-  })
 }
 
-// 机构切换重刷图表
+// 机构切换重刷当前趋势；取数结果异步落地后再重绘一次，避免瞬时旧序列
 watch(() => metricStore.currentOrgId, () => {
-  Object.keys(expandedMap.value).forEach(key => {
-    if (expandedMap.value[key]) {
-      renderChart(key)
-    }
-  })
+  if (activeTrendKey.value) {
+    renderChart(activeTrendKey.value)
+  }
+})
+
+watch(() => queryStore.results, () => {
+  if (activeTrendKey.value) {
+    renderChart(activeTrendKey.value)
+  }
+})
+
+// 切换页签（操作量-操作质量-运输质量）或主分类（业务信息-基础信息）时，趋势抽屉不保留
+watch([activeMainTab, activeSubTab], () => {
+  closeTrend()
 })
 
 const goToConfig = () => {
@@ -995,12 +1032,8 @@ const pickupOutletList = [
   { id: 'p6', name: '舟山定海海鲜直配中心', pickupCutoffTime: '13:30', plannedClockInTime: '14:00', plannedDepartureTime: '14:30', tag: '极速冷冻直发' }
 ]
 
-onMounted(() => {
-  if (currentMetricList.value.length > 0) {
-    const firstKey = currentMetricList.value[0].metricKey
-    toggleExpand(firstKey)
-  }
-})
+// 紧凑卡片模式下默认全部收起，点击卡片查看趋势
+
 </script>
 
 <style scoped lang="scss">
@@ -1045,26 +1078,24 @@ onMounted(() => {
       align-items: center;
       gap: 14px;
 
-      .org-selector-group {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-
-        .lbl {
-          font-size: 12px;
-          color: #64748b;
-          white-space: nowrap;
-        }
-
-        .org-select {
-          width: 170px;
-        }
-      }
-
-      .date-picker {
-        width: 140px;
+      .board-select {
+        width: 200px;
       }
     }
+  }
+
+  // 无命中看板时的回退提示
+  .fallback-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 6px 14px;
+    margin: 10px 24px 0;
+    font-size: 12px;
+    color: #64748b;
   }
 
   // 核心展示区域
@@ -1075,16 +1106,17 @@ onMounted(() => {
     padding: 20px 16px 28px;
 
     &.is-mobile-frame {
-      .phone-shell {
-        width: 395px;
-        max-width: 100%;
-        height: 820px;
-        border-radius: 42px;
-        border: 11px solid #1f2937;
-        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
-        overflow: hidden;
-      }
-    }
+  .phone-shell {
+    position: relative;
+    width: 395px;
+    max-width: 100%;
+    height: 820px;
+    border-radius: 42px;
+    border: 11px solid #1f2937;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+  }
+}
 
     &:not(.is-mobile-frame) {
       .phone-shell {
@@ -1173,6 +1205,33 @@ onMounted(() => {
           font-size: 11px;
           color: #64748b;
           margin-top: 1px;
+          display: flex;
+          align-items: center;
+          gap: 2px;
+
+          // 真机内的归档日期选择（限最近31天）：外层 span 走 scoped，内部用 :deep 穿透
+          .phone-date-wrap {
+            flex: 0 0 73px;
+            width: 73px;
+
+            :deep(.phone-date-picker) {
+              width: 73px !important;
+            }
+            :deep(.el-input__wrapper) {
+              padding: 0 4px;
+              box-shadow: 0 0 0 1px #e2e8f0 inset;
+              border-radius: 6px;
+            }
+            :deep(.el-input__inner) {
+              font-size: 10px;
+              height: 20px;
+              color: #475569;
+            }
+            :deep(.el-input__prefix),
+            :deep(.el-input__suffix) {
+              display: none;
+            }
+          }
         }
       }
 
@@ -1190,97 +1249,6 @@ onMounted(() => {
         .capsule-dots { font-weight: bold; font-size: 11px; }
         .capsule-divider { width: 1px; height: 12px; background: #cbd5e1; }
         .capsule-circle { font-size: 12px; font-weight: bold; }
-      }
-    }
-
-    // 需求⑤: 总部下搜索中心
-    .hq-search-bar {
-      background: #fff;
-      padding: 8px 14px;
-      border-bottom: 1px solid #e2e8f0;
-      position: relative;
-      flex-shrink: 0;
-
-      .search-input-wrapper {
-        display: flex;
-        align-items: center;
-        background: #f1f5f9;
-        border-radius: 8px;
-        padding: 6px 10px;
-        gap: 6px;
-
-        .search-icon {
-          font-size: 14px;
-          color: #94a3b8;
-        }
-
-        .mobile-search-input {
-          flex: 1;
-          border: none;
-          background: transparent;
-          outline: none;
-          font-size: 12px;
-          color: #0f172a;
-
-          &::placeholder {
-            color: #94a3b8;
-          }
-        }
-
-        .clear-icon {
-          font-size: 14px;
-          color: #94a3b8;
-          cursor: pointer;
-        }
-      }
-
-      .search-results-dropdown {
-        position: absolute;
-        top: 100%;
-        left: 0;
-        right: 0;
-        background: #fff;
-        border-bottom: 1px solid #e2e8f0;
-        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
-        z-index: 50;
-        max-height: 280px;
-        overflow-y: auto;
-        padding: 6px 0;
-
-        .res-tip {
-          padding: 6px 14px;
-          font-size: 10px;
-          color: #94a3b8;
-          border-bottom: 1px solid #f1f5f9;
-        }
-
-        .search-res-item {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 10px 14px;
-          border-bottom: 1px solid #f8fafc;
-          cursor: pointer;
-
-          &:hover {
-            background: #f0fdfa;
-          }
-
-          .res-info {
-            display: flex;
-            flex-direction: column;
-
-            .res-name {
-              font-size: 13px;
-              font-weight: 600;
-              color: #0f172a;
-            }
-            .res-reg {
-              font-size: 10px;
-              color: #64748b;
-            }
-          }
-        }
       }
     }
 
@@ -1352,7 +1320,7 @@ onMounted(() => {
       padding: 12px 14px 20px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 6px;
 
       .category-header-banner {
         display: flex;
@@ -1374,363 +1342,191 @@ onMounted(() => {
             border-radius: 50%;
             background: #00bebe;
           }
-
-          .org-scope-badge {
-            font-size: 10px;
-            font-weight: normal;
-            background: #f1f5f9;
-            color: #64748b;
-            padding: 1px 6px;
-            border-radius: 10px;
-          }
-        }
-        .banner-sub {
-          font-size: 11px;
-          color: #94a3b8;
         }
       }
 
-      // 指标卡片
+      // 指标卡片 (紧凑单行：名称居左、数值居右，一屏展示更多指标)
       .metric-card {
         background: #fff;
-        border-radius: 14px;
-        padding: 14px 16px;
+        border-radius: 10px;
+        padding: 7px 12px;
         border: 1px solid #f1f5f9;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
         transition: all 0.22s ease;
+        cursor: pointer;
 
         &:hover {
           border-color: #cbd5e1;
           box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
         }
 
-        &.expanded {
-          border-color: #00bebe;
-          box-shadow: 0 4px 16px rgba(0, 190, 190, 0.12);
+        // 该指标趋势正在顶部展示时的高亮（参考附件交互的内嵌描边）
+        &.trend-active {
+          box-shadow: 0 0 0 2px #00a3a3 inset;
         }
 
-        .card-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          cursor: pointer;
+        // 组件化条目（趋势图/饼图/表格）：多行卡片形态
+        &.widget-card {
+          padding: 10px 12px 8px;
+          cursor: default;
 
+          .widget-head {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 6px;
+
+            .metric-name {
+              font-size: 14px;
+              font-weight: 600;
+              color: #1e293b;
+            }
+
+            .widget-sub {
+              font-size: 10px;
+              color: #94a3b8;
+              white-space: nowrap;
+            }
+          }
+
+          .widget-empty {
+            padding: 24px 0;
+            text-align: center;
+            font-size: 12px;
+            color: #94a3b8;
+          }
+        }
+
+        .card-compact-row {
+          display: flex;
+          align-items: center;
+
+          // 左 50%：指标名称（完整展示、不截断）
           .metric-name-group {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
+            flex: 0 0 50%;
+            width: 50%;
+            min-width: 0;
+            justify-content: flex-start;
 
             .metric-name {
-              font-size: 13px;
+              font-size: 14px;
               font-weight: 600;
               color: #475569;
-            }
-            .trend-tag {
-              font-size: 10px;
-              height: 20px;
-              line-height: 18px;
-              padding: 0 4px;
-            }
-            .t2-tag {
-              font-size: 10px;
-              height: 20px;
-              line-height: 18px;
-              padding: 0 5px;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
             }
           }
 
-          .header-actions {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-
-            .tap-hint {
-              font-size: 10px;
-              color: #94a3b8;
-            }
-
-            .expand-icon {
-              color: #94a3b8;
-              transition: transform 0.22s;
-              &.rotated {
-                transform: rotate(180deg);
-                color: #00bebe;
-              }
-            }
-          }
-        }
-
-        .card-value-row {
-          margin-top: 8px;
-          display: flex;
-          justify-content: space-between;
-          align-items: baseline;
-          cursor: pointer;
-
+          // 中 20%：指标数值居中（总部可点击进入各中心列表）
           .val-main-box {
+            flex: 0 0 20%;
+            width: 20%;
             display: flex;
             align-items: baseline;
-            gap: 5px;
+            justify-content: center;
+            gap: 3px;
+            min-width: 0;
 
             .main-val {
-              font-size: 26px;
-              font-weight: 800;
-              font-family: 'Helvetica Neue', Arial, sans-serif;
-              letter-spacing: -0.5px;
+              font-size: 14px;
+              font-weight: 600;
               transition: color 0.2s;
             }
-            .unit {
-              font-size: 12px;
-              color: #64748b;
-              font-weight: 500;
-            }
-          }
 
-          .target-val-box {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            font-size: 11px;
-            color: #64748b;
-
-            .t-val {
-              font-weight: 600;
-              color: #334155;
-            }
-
-            .t-status {
+            // 当日无数据角标（边界情况：value=null 显示 "-"）
+            .no-data-badge {
               font-size: 10px;
-              padding: 1px 5px;
+              color: #94a3b8;
+              background: #f1f5f9;
               border-radius: 4px;
+              padding: 1px 5px;
+              white-space: nowrap;
+            }
 
-              &.achieved {
-                background: #f0fdf4;
-                color: #16a34a;
-              }
-              &.unachieved {
-                background: #fef2f2;
-                color: #dc2626;
+            &.clickable {
+              cursor: pointer;
+
+              &:hover .main-val {
+                text-decoration: underline;
+                text-underline-offset: 3px;
               }
             }
           }
-        }
 
-        .card-rates-row {
-          margin-top: 8px;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          flex-wrap: wrap;
-
+          // 右 30%：日环比靠右对齐（↑/↓ 符号 + 数值，无底色）
           .rate-badge {
+            flex: 0 0 30%;
+            width: 30%;
             display: inline-flex;
             align-items: center;
+            justify-content: flex-end;
             gap: 2px;
-            font-size: 11px;
-            padding: 2px 7px;
-            border-radius: 6px;
+            font-size: 14px;
             font-weight: 600;
 
-            .rate-label {
-              font-weight: normal;
-              opacity: 0.85;
-              margin-right: 2px;
+            .rate-symbol {
+              font-size: 14px;
             }
-          }
-
-          .breakdown-toggle-btn {
-            margin-left: auto;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            font-size: 11px;
-            color: #0284c7;
-            background: #f0f9ff;
-            border: 1px solid #bae6fd;
-            padding: 2px 8px;
-            border-radius: 6px;
-            cursor: pointer;
-            transition: all 0.2s;
-
-            &:hover,
-            &.active {
-              background: #0284c7;
-              color: #fff;
-              border-color: #0284c7;
+            .rate-val {
+              font-size: 14px;
             }
           }
         }
+      }
 
-        // 需求④: 各中心/集配下钻排列表格面板
-        .center-breakdown-panel {
-          margin-top: 12px;
-          padding: 10px 12px;
-          background: #f8fafc;
-          border-radius: 10px;
-          border: 1px solid #e2e8f0;
+      // 顶部固定趋势抽屉：点击指标卡出现（无动画），sticky 钉在列表顶部
+      .trend-drawer {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        flex-shrink: 0;
+        background: #fff;
+        border-radius: 10px;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+        overflow: hidden;
 
-          .breakdown-header {
+        .trend-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 10px 12px 0;
+
+          .trend-title {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding-bottom: 8px;
-            border-bottom: 1px solid #e2e8f0;
-            margin-bottom: 8px;
+            align-items: baseline;
+            gap: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #1e293b;
 
-            .bh-title {
-              display: flex;
-              align-items: center;
-              gap: 4px;
-              font-size: 12px;
-              font-weight: 700;
-              color: #1e293b;
-            }
-            .bh-tip {
-              font-size: 10px;
+            .trend-range {
+              font-size: 11px;
+              font-weight: 400;
               color: #94a3b8;
             }
           }
 
-          .breakdown-list {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
+          .trend-close {
+            font-size: 16px;
+            line-height: 1;
+            color: #94a3b8;
+            padding: 2px 6px;
+            cursor: pointer;
 
-            .breakdown-item-row {
-              display: flex;
-              justify-content: space-between;
-              align-items: center;
-              background: #fff;
-              padding: 8px 10px;
-              border-radius: 6px;
-              border: 1px solid #f1f5f9;
-              cursor: pointer;
-              transition: all 0.18s;
-
-              &:hover {
-                border-color: #00bebe;
-                background: #f0fdfa;
-              }
-
-              .center-rank {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-
-                .rank-idx {
-                  width: 18px;
-                  height: 18px;
-                  line-height: 18px;
-                  text-align: center;
-                  font-size: 10px;
-                  font-weight: 700;
-                  background: #f1f5f9;
-                  color: #64748b;
-                  border-radius: 50%;
-
-                  &.top-3 {
-                    background: #ffedd5;
-                    color: #ea580c;
-                  }
-                }
-
-                .center-name-box {
-                  display: flex;
-                  flex-direction: column;
-
-                  .center-name {
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: #0f172a;
-                  }
-                  .center-type {
-                    font-size: 9px;
-                    color: #94a3b8;
-                  }
-                }
-              }
-
-              .center-val-box {
-                text-align: right;
-
-                .val-line {
-                  .b-val {
-                    font-size: 13px;
-                    font-weight: 700;
-                    color: #0f172a;
-                  }
-                  .b-u {
-                    font-size: 10px;
-                    color: #64748b;
-                    margin-left: 2px;
-                  }
-                }
-
-                .b-dod {
-                  font-size: 9px;
-                  &.text-rise { color: #ef4444; }
-                  &.text-fall { color: #22c55e; }
-                }
-              }
+            &:hover {
+              color: #475569;
             }
           }
         }
 
-        // 需求③: 折线趋势图展开区
-        .chart-drawer {
-          margin-top: 12px;
-          padding-top: 10px;
-          border-top: 1px dashed #e2e8f0;
-
-          .chart-title {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 11px;
-            color: #64748b;
-            font-weight: 600;
-            margin-bottom: 6px;
-
-            .title-text {
-              display: flex;
-              align-items: center;
-              gap: 4px;
-            }
-            .active-point-badge {
-              font-size: 10px;
-              color: #00bebe;
-              background: rgba(0, 190, 190, 0.08);
-              padding: 1px 6px;
-              border-radius: 4px;
-            }
-          }
-
-          .point-detail-bar {
-            display: flex;
-            gap: 14px;
-            background: #f8fafc;
-            padding: 6px 10px;
-            border-radius: 6px;
-            margin-bottom: 6px;
-            font-size: 11px;
-
-            .pd-item {
-              display: flex;
-              gap: 3px;
-
-              .pd-lbl { color: #64748b; }
-              .pd-val {
-                font-weight: 600;
-                color: #0f172a;
-                &.highlight { color: #00bebe; font-weight: 700; }
-              }
-            }
-          }
-
-          .echart-box {
-            width: 100%;
-            height: 160px;
-          }
+        .trend-chart-box {
+          width: 100%;
+          height: 200px;
         }
       }
 
@@ -2120,6 +1916,73 @@ onMounted(() => {
     }
 
     // 6. 底部原生 TabBar
+    // 真机内机构切换抽屉
+    .org-drawer-mask {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 60;
+      display: flex;
+      align-items: flex-end;
+    }
+
+    .org-drawer {
+      width: 100%;
+      max-height: 65%;
+      overflow-y: auto;
+      background: #fff;
+      border-radius: 16px 16px 0 0;
+      padding: 10px 14px 16px;
+
+      .org-drawer-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 8px;
+        border-bottom: 1px solid #f1f5f9;
+
+        .org-drawer-title {
+          font-size: 13px;
+          font-weight: 600;
+          color: #1e293b;
+        }
+        .org-drawer-close {
+          font-size: 16px;
+          color: #94a3b8;
+          cursor: pointer;
+          &:hover {
+            color: #475569;
+          }
+        }
+      }
+
+      .org-drawer-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 6px;
+        border-bottom: 1px solid #f8fafc;
+        cursor: pointer;
+        border-radius: 8px;
+
+        &:hover {
+          background: #f0fdfa;
+        }
+        &.active {
+          background: #f0fdfa;
+          .org-drawer-name {
+            color: #0e8f8f;
+            font-weight: 700;
+          }
+        }
+
+        .org-drawer-name {
+          font-size: 13px;
+          color: #0f172a;
+        }
+      }
+    }
+
     .phone-bottom-tabbar {
       background: #ffffff;
       border-top: 1px solid #e2e8f0;

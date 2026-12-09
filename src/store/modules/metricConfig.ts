@@ -22,10 +22,12 @@ export interface MetricConfigItem {
   wow?: number // 周同比 %
   extra?: string // 备注或辅助文本
   // 自定义颜色配置
-  achievedColor?: string // 达成目标时文字颜色 (默认 #16a34a 或 #0f172a)
+  achievedColor?: string // 达成目标时文字颜色 (默认 #15803d)
   unachievedColor?: string // 未达成目标时文字颜色 (默认 #dc2626)
-  dodRiseColor?: string // 环比上升颜色 (默认 #ef4444)
-  dodFallColor?: string // 环比下降颜色 (默认 #22c55e)
+  dodRiseColor?: string // 环比上升颜色 (默认 #b91c1c)
+  dodFallColor?: string // 环比下降颜色 (默认 #166534)
+  valueType?: 'int' | 'decimal' | 'percent' // 数值类型：整数 / 小数 / 百分比 (默认 小数)
+  valueDecimals?: number // 小数位数，仅小数类型生效 (默认 1)
 }
 
 // 温控评级标准规则接口
@@ -46,26 +48,11 @@ export interface TempRatingRule {
   ratingCriteria: string // 评级标准说明
 }
 
-// 机构部门接口
-export interface OrgUnit {
-  id: string
-  name: string
-  type: 'headquarter' | 'hub' | 'station'
-  region: string
-  ratio: number // 占总部的权重比例
-}
-
-export const ORG_LIST: OrgUnit[] = [
-  { id: 'hq', name: '总部 (全国汇总)', type: 'headquarter', region: '全国', ratio: 1.0 },
-  { id: 'gz-hub', name: '广州分拨中心', type: 'hub', region: '华南大区', ratio: 0.25 },
-  { id: 'jjj-hub', name: '京津冀转运中心', type: 'hub', region: '华北大区', ratio: 0.23 },
-  { id: 'cd-hub', name: '成都分拨中心', type: 'hub', region: '西南大区', ratio: 0.19 },
-  { id: 'sh-hub', name: '上海分拨中心', type: 'hub', region: '华东大区', ratio: 0.18 },
-  { id: 'wh-hub', name: '武汉分拨中心', type: 'hub', region: '华中大区', ratio: 0.15 },
-  { id: 'py-sta', name: '广州番禺集配站', type: 'station', region: '华南大区', ratio: 0.08 },
-  { id: 'sy-sta', name: '北京顺义集配站', type: 'station', region: '华北大区', ratio: 0.07 },
-  { id: 'sl-sta', name: '成都双流集配站', type: 'station', region: '西南大区', ratio: 0.06 }
-]
+// 机构部门接口与清单已迁移至指标平台维度注册（src/metrics-platform/dimensions.ts），
+// 此处 import 供本 store 内部使用（getMetricBreakdown）并 re-export 保持既有 import 兼容
+import { ORG_LIST } from '@/metrics-platform/dimensions'
+export { ORG_LIST }
+export type { OrgUnit } from '@/metrics-platform/types'
 
 // 初始温控评级标准
 const DEFAULT_TEMP_RULES: TempRatingRule[] = [
@@ -117,7 +104,8 @@ const DEFAULT_TEMP_RULES: TempRatingRule[] = [
 ]
 
 // 完整的指标初始清单 (带目标值与颜色配置)
-const DEFAULT_CONFIGS: MetricConfigItem[] = [
+// 导出供指标平台 MockProvider 作为总部量级锚点数据源（定义与展示分离迁移的种子数据）
+export const DEFAULT_CONFIGS: MetricConfigItem[] = [
   // ================= 业务数据 - 操作量 =================
   {
     id: 'bv-1',
@@ -133,10 +121,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 800.0,
     dod: 6.8,
     wow: 12.4,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bv-2',
@@ -152,10 +140,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 550.0,
     dod: 7.2,
     wow: 14.1,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bv-3',
@@ -169,12 +157,12 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     trendType: 'positive',
     value: 298.6,
     targetValue: 280.0,
-    dod: 5.4,
+    dod: -3.2,
     wow: 11.2,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bv-4',
@@ -190,10 +178,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 270.0,
     dod: 8.9,
     wow: 16.8,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bv-5',
@@ -209,10 +197,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 260.0,
     dod: 4.1,
     wow: 8.5,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bv-6',
@@ -226,12 +214,12 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     trendType: 'positive',
     value: 145.2,
     targetValue: 135.0,
-    dod: 3.8,
+    dod: -2.1,
     wow: 7.9,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bv-7',
@@ -245,12 +233,12 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     trendType: 'positive',
     value: 136.6,
     targetValue: 125.0,
-    dod: 4.5,
+    dod: -1.6,
     wow: 9.1,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
 
   // ================= 业务数据 - 操作质量 =================
@@ -268,10 +256,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 1200,
     dod: 4.2,
     wow: 8.0,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-2',
@@ -287,10 +275,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 1300,
     dod: 5.6,
     wow: 9.3,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-3',
@@ -306,10 +294,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 98.0,
     dod: 0.6,
     wow: 1.2,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-4',
@@ -325,10 +313,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 98.5,
     dod: 0.3,
     wow: 0.8,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-5',
@@ -344,10 +332,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 99.0,
     dod: 0.2,
     wow: 0.5,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-6',
@@ -363,10 +351,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 900,
     dod: 3.1,
     wow: 6.4,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-7',
@@ -382,10 +370,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 950,
     dod: 2.8,
     wow: 5.9,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-8',
@@ -401,10 +389,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 98.0,
     dod: 0.4,
     wow: 1.1,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-9',
@@ -420,10 +408,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 98.5,
     dod: 0.5,
     wow: 1.0,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-10',
@@ -439,10 +427,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 99.0,
     dod: 0.1,
     wow: 0.7,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-11',
@@ -458,10 +446,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 150, // 逆向指标，低于 150 为达标
     dod: -8.5,
     wow: -16.2,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-12',
@@ -477,10 +465,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 5000,
     dod: 4.8,
     wow: 12.0,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bq-13',
@@ -496,10 +484,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 40.0,
     dod: 3.2,
     wow: 9.5,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
 
   // ================= 业务数据 - 运输质量 =================
@@ -518,10 +506,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     dod: 0.5,
     wow: 1.1,
     extra: 'T-2 归档数据',
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-2',
@@ -537,10 +525,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 98.0,
     dod: 0.5,
     wow: 1.1,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-3',
@@ -556,10 +544,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 99.0,
     dod: 0.4,
     wow: 0.9,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-4',
@@ -575,10 +563,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 97.5,
     dod: 1.2,
     wow: 2.3,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-5',
@@ -594,10 +582,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 90.0,
     dod: 2.1,
     wow: 4.8,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-6',
@@ -613,10 +601,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 93.0,
     dod: 1.6,
     wow: 3.5,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-7',
@@ -632,10 +620,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 85.0,
     dod: 3.4,
     wow: 7.2,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-8',
@@ -651,10 +639,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 99.5,
     dod: 0.1,
     wow: 0.3,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-9',
@@ -670,10 +658,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 99.8,
     dod: 0.0,
     wow: 0.2,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-10',
@@ -689,10 +677,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 99.0,
     dod: 0.3,
     wow: 0.5,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-11',
@@ -708,10 +696,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 99.0,
     dod: 0.2,
     wow: 0.4,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-12',
@@ -727,10 +715,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 99.5,
     dod: 0.1,
     wow: 0.2,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
   {
     id: 'bt-13',
@@ -746,10 +734,10 @@ const DEFAULT_CONFIGS: MetricConfigItem[] = [
     targetValue: 98.8,
     dod: 0.4,
     wow: 0.6,
-    achievedColor: '#16a34a',
+    achievedColor: '#15803d',
     unachievedColor: '#dc2626',
-    dodRiseColor: '#ef4444',
-    dodFallColor: '#22c55e'
+    dodRiseColor: '#b91c1c',
+    dodFallColor: '#166534'
   },
 
   // ================= 基础数据 - 场地信息 =================
@@ -1058,6 +1046,19 @@ export const useMetricConfigStore = defineStore('metricConfig', () => {
         if (saved) {
           const parsed = JSON.parse(saved)
           if (Array.isArray(parsed) && parsed.length > 20) {
+            // 旧字段迁移：valueDisplayType（单选）→ valueType + valueDecimals（两级）
+            const legacyMap: Record<string, { valueType: 'int' | 'decimal' | 'percent'; valueDecimals: number }> = {
+              int: { valueType: 'int', valueDecimals: 1 },
+              percent: { valueType: 'percent', valueDecimals: 1 },
+              decimal1: { valueType: 'decimal', valueDecimals: 1 },
+              decimal2: { valueType: 'decimal', valueDecimals: 2 }
+            }
+            parsed.forEach((item: any) => {
+              if (!item.valueType && item.valueDisplayType && legacyMap[item.valueDisplayType]) {
+                Object.assign(item, legacyMap[item.valueDisplayType])
+                delete item.valueDisplayType
+              }
+            })
             return parsed
           }
         }
