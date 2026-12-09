@@ -105,6 +105,15 @@
           </el-tag>
         </span>
         <el-button size="small" type="primary" plain :icon="Plus" @click="openRegister">注册新指标</el-button>
+        <el-button size="small" :icon="Download" title="导出全部指标定义为 JSON" @click="handleExport">导出</el-button>
+        <el-button size="small" :icon="Upload" title="从 JSON 批量导入指标定义" @click="triggerImport">导入</el-button>
+        <input
+          ref="importInputRef"
+          type="file"
+          accept=".json,application/json"
+          style="display: none"
+          @change="onImportFile"
+        />
       </div>
 
       <el-table
@@ -200,7 +209,7 @@
             <el-input-number v-model="row.targetValue" size="small" :controls="false" placeholder="未设定" style="width: 100%" />
           </template>
         </el-table-column>
-        <el-table-column label="完成值颜色 (达标/未达)" width="130" align="center">
+        <el-table-column label="兜底颜色（无策略命中时）" width="150" align="center">
           <template #default="{ row }">
             <div class="color-pair">
               <el-color-picker v-model="row.achievedColor" size="small" />
@@ -214,6 +223,18 @@
               <el-color-picker v-model="row.dodRiseColor" size="small" />
               <el-color-picker v-model="row.dodFallColor" size="small" />
             </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="策略" width="105" align="center">
+          <template #default="{ row }">
+            <el-switch
+              :model-value="row.policyMode !== 'off'"
+              size="small"
+              inline-prompt
+              active-text="自动"
+              inactive-text="关闭"
+              @change="(val: any) => (row.policyMode = val ? 'auto' : 'off')"
+            />
           </template>
         </el-table-column>
         <el-table-column label="端上可见" width="90" align="center">
@@ -334,7 +355,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import Sortable from 'sortablejs'
-import { ArrowLeft, Rank, Plus, Collection } from '@element-plus/icons-vue'
+import { ArrowLeft, Rank, Plus, Collection, Download, Upload } from '@element-plus/icons-vue'
 import { useDashboardStore, type DashboardItem, type DimensionScope } from '@/store/modules/dashboardConfig'
 import { useMetricRegistryStore } from '@/metrics-platform/registry'
 import { useMetricTemplateStore } from '@/metrics-platform/metric-templates'
@@ -618,6 +639,79 @@ const saveAsTemplate = async () => {
   } catch {
     // 用户取消
   }
+}
+
+// ---------- 注册表批量导出 / 导入（注册配置化） ----------
+const importInputRef = ref<HTMLInputElement | null>(null)
+
+const handleExport = () => {
+  const blob = new Blob([JSON.stringify(registryStore.definitions, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `metric-registry-${new Date().toISOString().slice(0, 10)}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  ElMessage.success(`已导出 ${registryStore.definitions.length} 项指标定义`)
+}
+
+const triggerImport = () => {
+  importInputRef.value?.click()
+}
+
+const onImportFile = async (e: Event) => {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  let rawList: any[]
+  try {
+    const parsed = JSON.parse(await file.text())
+    if (!Array.isArray(parsed)) throw new Error('顶层必须是数组')
+    rawList = parsed
+  } catch (err) {
+    ElMessage.error(`导入失败：JSON 解析错误（${err instanceof Error ? err.message : String(err)}）`)
+    return
+  }
+
+  // 冲突处理模式：确认=覆盖更新，取消=跳过已存在，关闭=放弃导入
+  let mode: 'skip' | 'overwrite' | null = null
+  try {
+    await ElMessageBox.confirm(
+      `文件包含 ${rawList.length} 项指标定义。已存在的指标键如何处理？`,
+      '批量导入注册表',
+      {
+        distinguishCancelAndClose: true,
+        confirmButtonText: '覆盖更新',
+        cancelButtonText: '跳过已存在',
+        closeOnClickModal: false,
+        type: 'warning'
+      }
+    )
+    mode = 'overwrite'
+  } catch (action) {
+    if (action === 'cancel') mode = 'skip'
+  }
+  if (!mode) return
+
+  const summary = registryStore.importDefinitions(rawList, mode)
+  const skipDetail = summary.skipped
+    .slice(0, 5)
+    .map(s => `${s.metricKey}（${s.reason}）`)
+    .join('；')
+  ElNotification({
+    title: `批量导入完成（${mode === 'overwrite' ? '覆盖更新' : '跳过已存在'}）`,
+    type: 'success',
+    message: [
+      `新增 ${summary.created} 项`,
+      `更新 ${summary.updated} 项`,
+      `跳过 ${summary.skipped.length} 项`,
+      summary.skipped.length > 0 ? `跳过明细：${skipDetail}${summary.skipped.length > 5 ? ' …' : ''}` : ''
+    ].filter(Boolean).join('<br/>'),
+    dangerouslyUseHTMLString: true,
+    duration: 6000
+  })
 }
 
 const submitMetricDialog = () => {

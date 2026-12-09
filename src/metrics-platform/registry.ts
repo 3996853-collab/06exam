@@ -19,6 +19,13 @@ import { useMetricConfigStore } from '@/store/modules/metricConfig'
 
 export const METRIC_REGISTRY_STORAGE_KEY = 'zto_metric_registry_v1'
 
+/** 批量导入结果摘要 */
+export interface ImportSummary {
+  created: number
+  updated: number
+  skipped: { metricKey: string; reason: string }[]
+}
+
 /** 存量配置 → 注册表定义的迁移映射（仅取定义类字段，展示类字段留在看板） */
 function definitionFromLegacy(item: {
   id: string
@@ -116,6 +123,70 @@ export const useMetricRegistryStore = defineStore('metricRegistry', () => {
     persist()
   }
 
+  // ---------- 批量导入 / 导出（注册配置化） ----------
+
+  const subCategories: SubCategory[] = [
+    'operation_volume', 'operation_quality', 'transport_quality',
+    'site_info', 'material_info', 'service_outlet'
+  ]
+
+  /** 宽松校验 + 字段归一：非法条目返回 null（计入 skipped，不阻塞整批） */
+  const normalizeDefinition = (raw: any): MetricDefinition | null => {
+    if (!raw || typeof raw !== 'object') return null
+    const metricKey = typeof raw.metricKey === 'string' ? raw.metricKey.trim() : ''
+    const displayName = typeof raw.displayName === 'string' ? raw.displayName.trim() : ''
+    if (!metricKey || !displayName) return null
+    const todayStr = new Date().toISOString().slice(0, 10)
+    return {
+      id: `m-${metricKey}`,
+      metricKey,
+      displayName,
+      unit: typeof raw.unit === 'string' ? raw.unit : '',
+      category: raw.category === 'basic' ? 'basic' : 'business',
+      subCategory: subCategories.includes(raw.subCategory) ? raw.subCategory : 'operation_volume',
+      valueType: ['int', 'decimal', 'percent'].includes(raw.valueType) ? raw.valueType : 'decimal',
+      valueDecimals: Number(raw.valueDecimals) === 2 ? 2 : 1,
+      trendType: raw.trendType === 'negative' ? 'negative' : 'positive',
+      sourceSystem: typeof raw.sourceSystem === 'string' && raw.sourceSystem.trim() ? raw.sourceSystem.trim() : '批量导入',
+      status: raw.status === 'offline' ? 'offline' : 'online',
+      createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : todayStr,
+      updatedAt: todayStr
+    }
+  }
+
+  /**
+   * 批量导入指标定义。
+   * mode='skip'：已存在的指标键跳过；mode='overwrite'：覆盖更新已有定义。
+   * 悬空引用安全性同 remove：不阻塞，编辑器标红 / 移动端跳过照常生效。
+   */
+  const importDefinitions = (rawList: any[], mode: 'skip' | 'overwrite'): ImportSummary => {
+    const summary: ImportSummary = { created: 0, updated: 0, skipped: [] }
+    for (const raw of rawList) {
+      const def = normalizeDefinition(raw)
+      if (!def) {
+        summary.skipped.push({
+          metricKey: String(raw?.metricKey ?? '(缺少指标键)'),
+          reason: '字段缺失或格式非法（metricKey / displayName 必填）'
+        })
+        continue
+      }
+      const existing = findByKey(def.metricKey)
+      if (existing) {
+        if (mode === 'skip') {
+          summary.skipped.push({ metricKey: def.metricKey, reason: '指标键已存在（跳过模式）' })
+          continue
+        }
+        Object.assign(existing, { ...def, id: existing.id, createdAt: existing.createdAt })
+        summary.updated++
+      } else {
+        definitions.value.push(def)
+        summary.created++
+      }
+    }
+    persist()
+    return summary
+  }
+
   /** status=online 的定义列表（编辑器第②步数据源） */
   const listOnline = () => definitions.value.filter(d => d.status === 'online')
 
@@ -126,6 +197,7 @@ export const useMetricRegistryStore = defineStore('metricRegistry', () => {
     update,
     setStatus,
     remove,
+    importDefinitions,
     listOnline,
     persist
   }
