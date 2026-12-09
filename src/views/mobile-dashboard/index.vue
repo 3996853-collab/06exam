@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="mobile-dashboard-page">
     <!-- PC Top Navigation / Control Bar -->
     <div class="control-bar">
@@ -161,6 +161,7 @@
                 <div class="widget-head">
                   <span class="metric-name">{{ item.displayName }}</span>
                   <span class="widget-sub">近30天趋势 · 单位 {{ item.unit }}</span>
+                  <MetricCaliber variant="inline" :metric-key="item.metricKey" :name="item.displayName" />
                 </div>
                 <TrendWidget :item="item" />
               </div>
@@ -170,6 +171,7 @@
                 <div class="widget-head">
                   <span class="metric-name">{{ item.displayName }}</span>
                   <span class="widget-sub">各机构分布 · 单位 {{ item.unit }}</span>
+                  <MetricCaliber variant="inline" :metric-key="item.metricKey" :name="item.displayName" />
                 </div>
                 <PieWidget
                   v-if="(breakdownMap[item.metricKey] ?? []).length > 0"
@@ -184,6 +186,7 @@
                 <div class="widget-head">
                   <span class="metric-name">{{ item.displayName }}</span>
                   <span class="widget-sub">各机构明细</span>
+                  <MetricCaliber variant="inline" :metric-key="item.metricKey" :name="item.displayName" />
                 </div>
                 <TableWidget :item="item" :rows="breakdownMap[item.metricKey] ?? []" />
               </div>
@@ -204,14 +207,8 @@
                 <div class="card-compact-row">
                   <div class="metric-name-group">
                     <span class="metric-name">{{ item.displayName }}</span>
-                    <span
-                      v-if="policyHitOf(item)"
-                      class="policy-badge"
-                      :style="policyBadgeStyle(item)"
-                      :title="policyTooltip(item)"
-                    >
-                      {{ policyLabelOf(item) }}
-                    </span>
+                    <!-- 指标口径说明：名称右上角小问号（点击不冒泡） -->
+                    <MetricCaliber :metric-key="item.metricKey" :name="item.displayName" />
                   </div>
 
                   <!-- 主数值：总部点击数值 → 跳转各中心指标列表页；点击卡片其余区域 → 出趋势 -->
@@ -237,6 +234,18 @@
                     <span class="rate-symbol">{{ getDodDiff(item) > 0 ? '↑' : getDodDiff(item) < 0 ? '↓' : '—' }}</span>
                     <span class="rate-val">{{ formatValueByType(Math.abs(getDodDiff(item)), item) }}</span>
                   </div>
+                </div>
+
+                <!-- 策略命中条：置于卡片底部第二行（不跟在指标名称后面），颜色随命中等级 -->
+                <div
+                  v-if="policyShowStrip(item)"
+                  class="policy-strip"
+                  :style="{ color: policyStripColor(item) }"
+                  :title="policyTooltip(item)"
+                >
+                  <span class="strip-dot"></span>
+                  <span class="strip-text">{{ policyLabelOf(item) }}</span>
+                  <span class="strip-src">{{ policyHitOf(item).policySetName }}</span>
                 </div>
               </div>
             </template>
@@ -586,6 +595,7 @@ import type { BreakdownRow } from '@/metrics-platform/types'
 import TrendWidget from './widgets/TrendWidget.vue'
 import PieWidget from './widgets/PieWidget.vue'
 import TableWidget from './widgets/TableWidget.vue'
+import MetricCaliber from './MetricCaliber.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -700,11 +710,17 @@ const policyLabelOf = (item: RenderItem): string => {
   return hit.label || LEVEL_META[hit.level].label
 }
 
-const policyBadgeStyle = (item: RenderItem) => {
+/** 策略命中条颜色：命中色优先，未参与着色（applyColor=false）时用等级固定色 */
+const policyStripColor = (item: RenderItem): string => {
   const hit = policyHitOf(item)
-  if (!hit) return {}
-  const color = hit.color || LEVEL_META[hit.level].color
-  return { color, borderColor: color, backgroundColor: `${color}14` }
+  if (!hit) return '#64748b'
+  return hit.color || LEVEL_META[hit.level].color
+}
+
+/** 仅在非「正常」命中时展示底部标签条：正常态由数值色表达，避免每张卡都挂一条绿标签 */
+const policyShowStrip = (item: RenderItem): boolean => {
+  const hit = policyHitOf(item)
+  return !!hit && hit.level !== 'good'
 }
 
 const policyTooltip = (item: RenderItem): string => {
@@ -1469,6 +1485,7 @@ const pickupOutletList = [
 
       // 指标卡片 (紧凑单行：名称居左、数值居右，一屏展示更多指标)
       .metric-card {
+        position: relative;
         background: #fff;
         border-radius: 10px;
         padding: 7px 12px;
@@ -1476,6 +1493,43 @@ const pickupOutletList = [
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
         transition: all 0.22s ease;
         cursor: pointer;
+
+        // 策略命中条：卡片底部第二行
+        .policy-strip {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          margin-top: 5px;
+          padding-top: 5px;
+          border-top: 1px dashed #f1f5f9;
+          font-size: 10px;
+          line-height: 14px;
+          cursor: default;
+
+          .strip-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+            flex-shrink: 0;
+          }
+
+          .strip-text {
+            font-weight: 500;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+
+          .strip-src {
+            margin-left: auto;
+            color: #94a3b8;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 40%;
+          }
+        }
 
         &:hover {
           border-color: #cbd5e1;
@@ -1509,6 +1563,7 @@ const pickupOutletList = [
               font-size: 10px;
               color: #94a3b8;
               white-space: nowrap;
+              margin-left: auto;
             }
           }
 
@@ -1538,20 +1593,6 @@ const pickupOutletList = [
               font-size: 14px;
               font-weight: 600;
               color: #475569;
-              white-space: nowrap;
-              overflow: hidden;
-              text-overflow: ellipsis;
-            }
-
-            .policy-badge {
-              flex-shrink: 0;
-              max-width: 52%;
-              padding: 0 4px;
-              border: 1px solid currentColor;
-              border-radius: 3px;
-              font-size: 10px;
-              line-height: 16px;
-              font-weight: 500;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
