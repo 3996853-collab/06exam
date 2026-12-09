@@ -36,3 +36,6 @@ dist-single
 .DS_Store
 
 .vercel
+
+# single-file standalone build output
+dist-standalone/
