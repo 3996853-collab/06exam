@@ -247,6 +247,29 @@
       destroy-on-close
     >
       <el-form label-width="100px" size="small">
+        <el-form-item label="套用模板">
+          <div style="width: 100%">
+            <el-select v-model="metricDialog.templateId" clearable placeholder="选择模板快速填充（可选）" style="width: 100%" @change="applyTemplate">
+              <el-option-group label="内置模板">
+                <el-option
+                  v-for="t in templateStore.builtinTemplates"
+                  :key="t.id"
+                  :label="`${t.name} · ${t.preset.unit}`"
+                  :value="t.id"
+                />
+              </el-option-group>
+              <el-option-group v-if="templateStore.customList.length > 0" label="自定义模板">
+                <el-option
+                  v-for="t in templateStore.customList"
+                  :key="t.id"
+                  :label="`${t.name} · ${t.preset.unit}`"
+                  :value="t.id"
+                />
+              </el-option-group>
+            </el-select>
+            <div v-if="currentTemplateDesc" class="tpl-desc">{{ currentTemplateDesc }}</div>
+          </div>
+        </el-form-item>
         <el-form-item label="指标键" required>
           <el-input
             v-model="metricDialog.form.metricKey"
@@ -298,6 +321,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
+        <el-button :icon="Collection" @click="saveAsTemplate">存为模板</el-button>
         <el-button @click="metricDialog.visible = false">取消</el-button>
         <el-button type="primary" @click="submitMetricDialog">保存</el-button>
       </template>
@@ -310,9 +334,10 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import Sortable from 'sortablejs'
-import { ArrowLeft, Rank, Plus } from '@element-plus/icons-vue'
+import { ArrowLeft, Rank, Plus, Collection } from '@element-plus/icons-vue'
 import { useDashboardStore, type DashboardItem, type DimensionScope } from '@/store/modules/dashboardConfig'
 import { useMetricRegistryStore } from '@/metrics-platform/registry'
+import { useMetricTemplateStore } from '@/metrics-platform/metric-templates'
 import { ORG_LIST, REGION_LIST, matchDimension } from '@/metrics-platform/dimensions'
 import type { MainCategory, SubCategory, ValueType, TrendType, WidgetType } from '@/metrics-platform/types'
 
@@ -499,6 +524,7 @@ interface MetricDialogForm {
 const metricDialog = reactive({
   visible: false,
   mode: 'register' as 'register' | 'edit',
+  templateId: '',
   form: {
     metricKey: '',
     displayName: '',
@@ -514,6 +540,7 @@ const metricDialog = reactive({
 
 const openRegister = () => {
   metricDialog.mode = 'register'
+  metricDialog.templateId = ''
   Object.assign(metricDialog.form, {
     metricKey: '',
     displayName: '',
@@ -532,6 +559,7 @@ const openEditDef = (row: { metricKey: string }) => {
   const def = registryStore.findByKey(row.metricKey)
   if (!def) return
   metricDialog.mode = 'edit'
+  metricDialog.templateId = ''
   Object.assign(metricDialog.form, {
     metricKey: def.metricKey,
     displayName: def.displayName,
@@ -544,6 +572,52 @@ const openEditDef = (row: { metricKey: string }) => {
     sourceSystem: def.sourceSystem
   })
   metricDialog.visible = true
+}
+
+// ---------- 注册模板：一键套用 / 存为模板 ----------
+const templateStore = useMetricTemplateStore()
+
+const applyTemplate = (id: string) => {
+  const tpl = templateStore.findById(id)
+  if (!tpl) return
+  Object.assign(metricDialog.form, tpl.preset)
+  ElMessage.success(`已套用模板「${tpl.name}」，可继续调整`)
+}
+
+const currentTemplateDesc = computed(() =>
+  templateStore.findById(metricDialog.templateId)?.description ?? ''
+)
+
+const saveAsTemplate = async () => {
+  const f = metricDialog.form
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '模板将记住：单位、数值类型、小数位、趋势方向、默认分类归属。注册新指标时一键套用。',
+      '保存为注册模板',
+      {
+        inputPlaceholder: '模板名称，如：温控比率类',
+        confirmButtonText: '保存模板',
+        cancelButtonText: '取消',
+        inputValidator: (v: string) => (v && v.trim() ? true : '模板名称必填')
+      }
+    )
+    const tpl = templateStore.saveTemplate({
+      name: value,
+      description: '来自注册表单的自定义模板',
+      preset: {
+        unit: f.unit,
+        valueType: f.valueType,
+        valueDecimals: f.valueDecimals,
+        trendType: f.trendType,
+        category: f.category,
+        subCategory: f.subCategory
+      }
+    })
+    metricDialog.templateId = tpl.id
+    ElMessage.success(`模板「${tpl.name}」已保存，后续注册可直接套用`)
+  } catch {
+    // 用户取消
+  }
 }
 
 const submitMetricDialog = () => {
@@ -678,6 +752,13 @@ const handleSaveAndEnable = () => {
     border-radius: 8px;
     padding: 18px 10px;
     margin-bottom: 16px;
+  }
+
+  .tpl-desc {
+    font-size: 11px;
+    color: #94a3b8;
+    line-height: 16px;
+    margin-top: 4px;
   }
 
   .step-card {
